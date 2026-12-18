@@ -717,6 +717,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("err_run", "could not run {}: {}", "{} çalıştırılamadı: {}"),
     ("err_exit", "{} exited with an error", "{} hata verdi"),
     (
+        "err_exit_detail",
+        "{} exited with an error: {}",
+        "{} hata verdi: {}",
+    ),
+    (
         "err_parse",
         "could not read the output of {}",
         "{} çıktısı okunamadı",

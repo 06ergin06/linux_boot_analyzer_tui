@@ -40,10 +40,20 @@ fn run(program: &str, args: &[&str]) -> Result<String, String> {
         .map_err(|err| i18n::fill(i18n::t("err_run"), &[program, &err.to_string()]))?;
 
     if !output.status.success() {
-        return Err(i18n::fill(i18n::t("err_exit"), &[program]));
+        return Err(exit_error(
+            program,
+            &String::from_utf8_lossy(&output.stderr),
+        ));
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn exit_error(program: &str, stderr: &str) -> String {
+    match stderr.lines().map(str::trim).find(|line| !line.is_empty()) {
+        Some(detail) => i18n::fill(i18n::t("err_exit_detail"), &[program, detail]),
+        None => i18n::fill(i18n::t("err_exit"), &[program]),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -504,6 +514,18 @@ mod tests {
                 "ModemManager.service",
                 "NetworkManager.service",
             ]
+        );
+    }
+
+    #[test]
+    fn exit_errors_include_the_first_stderr_line() {
+        assert_eq!(
+            exit_error("systemctl", "\n  Failed to connect to bus\nsecond line\n"),
+            "systemctl exited with an error: Failed to connect to bus"
+        );
+        assert_eq!(
+            exit_error("systemctl", "  \n"),
+            "systemctl exited with an error"
         );
     }
 
