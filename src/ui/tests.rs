@@ -99,6 +99,25 @@ fn loading_state_is_shown_before_data_arrives() {
 }
 
 #[test]
+fn service_state_labels_fit_the_enabled_column() {
+    for state in [
+        "enabled",
+        "disabled",
+        "static",
+        "indirect",
+        "generated",
+        "masked",
+        "failed",
+    ] {
+        let label = state_label(state);
+        assert!(
+            label.chars().count() <= 10,
+            "state label {label:?} for {state} is wider than the Enabled column"
+        );
+    }
+}
+
+#[test]
 fn action_menu_overlay_lists_the_available_actions() {
     let mut app = loaded_app(Tab::Services);
     app.overlay = Overlay::Menu;
