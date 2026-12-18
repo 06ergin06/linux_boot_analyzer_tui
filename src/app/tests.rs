@@ -780,6 +780,23 @@ fn form_edits_the_active_field() {
 }
 
 #[test]
+fn export_report_copies_to_the_clipboard_when_writing_fails() {
+    let mut app = app_with_services();
+    app.tab = Tab::Analysis;
+
+    app.write_report("/");
+
+    assert_eq!(app.level, Level::Error);
+    let message = app.message.clone().unwrap_or_default();
+    assert!(
+        message.contains("report copied to the clipboard"),
+        "message was: {message}"
+    );
+    let copied = app.take_clipboard().unwrap_or_default();
+    assert!(copied.contains("Linux Boot Analysis Report"));
+}
+
+#[test]
 fn profiles_savings_count_enabled_slow_services() {
     let mut app = app_with_services();
     add_optimizable(&mut app);

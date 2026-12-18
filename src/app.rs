@@ -644,18 +644,20 @@ impl App {
         if self.tab != Tab::Analysis {
             return;
         }
+        self.write_report(&report_path());
+    }
 
-        let path = report_path();
+    fn write_report(&mut self, path: &str) {
         let report = self.report();
-        let written = std::fs::write(&path, &report);
+        let written = std::fs::write(path, &report);
+        self.clipboard = Some(report);
         match written {
             Ok(()) => {
-                self.clipboard = Some(report);
-                let text = i18n::fill(i18n::t("tui_report_copied"), &[&path]);
+                let text = i18n::fill(i18n::t("tui_report_copied"), &[path]);
                 self.notify(text, Level::Success);
             }
             Err(err) => {
-                let text = i18n::fill(i18n::t("tui_report_failed"), &[&path, &err.to_string()]);
+                let text = i18n::fill(i18n::t("tui_report_failed"), &[path, &err.to_string()]);
                 self.notify(text, Level::Error);
             }
         }

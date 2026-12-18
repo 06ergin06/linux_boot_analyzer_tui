@@ -406,8 +406,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_report_failed",
-        "Could not write {}: {}",
-        "{} yazılamadı: {}",
+        "Could not write {}: {} (report copied to the clipboard)",
+        "{} yazılamadı: {} (rapor panoya kopyalandı)",
     ),
     (
         "tui_profile_matches",
