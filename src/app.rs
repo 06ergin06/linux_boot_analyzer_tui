@@ -712,14 +712,20 @@ impl App {
                 KeyCode::Esc => {
                     self.searching = false;
                     self.query.clear();
+                    self.reset_selection();
                 }
+                KeyCode::Up => self.move_up(),
+                KeyCode::Down => self.move_down(),
                 KeyCode::Backspace => {
                     self.query.pop();
+                    self.reset_selection();
                 }
-                KeyCode::Char(character) => self.query.push(character),
+                KeyCode::Char(character) => {
+                    self.query.push(character);
+                    self.reset_selection();
+                }
                 _ => {}
             }
-            self.reset_selection();
             return;
         }
 

@@ -424,6 +424,53 @@ fn the_suggestion_filter_hides_units_outside_the_knowledge_base() {
 }
 
 #[test]
+fn arrow_keys_move_through_search_results_while_typing() {
+    let mut app = app_with_services();
+    app.handle_key(press(KeyCode::Char('/')));
+    for key in typed("service") {
+        app.handle_key(key);
+    }
+    assert!(app.searching);
+    assert_eq!(app.query, "service");
+    assert_eq!(app.visible_services().len(), 2);
+    assert_eq!(app.selected, 0);
+
+    app.handle_key(press(KeyCode::Down));
+    assert_eq!(app.selected, 1);
+    assert!(app.searching);
+
+    app.handle_key(press(KeyCode::Up));
+    assert_eq!(app.selected, 0);
+
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Enter));
+    assert!(!app.searching);
+    assert_eq!(app.query, "service");
+    assert_eq!(app.selected, 1);
+
+    app.handle_key(press(KeyCode::Down));
+    assert_eq!(app.selected, 1);
+    app.handle_key(press(KeyCode::Up));
+    assert_eq!(app.selected, 0);
+}
+
+#[test]
+fn typing_another_search_character_resets_the_selection() {
+    let mut app = app_with_services();
+    app.handle_key(press(KeyCode::Char('/')));
+    for key in typed("service") {
+        app.handle_key(key);
+    }
+    app.handle_key(press(KeyCode::Down));
+    assert_eq!(app.selected, 1);
+
+    app.handle_key(press(KeyCode::Char('x')));
+    assert_eq!(app.query, "servicex");
+    assert_eq!(app.selected, 0);
+    assert!(app.searching);
+}
+
+#[test]
 fn typing_a_query_filters_services() {
     let mut app = app_with_services();
     app.handle_key(press(KeyCode::Char('/')));

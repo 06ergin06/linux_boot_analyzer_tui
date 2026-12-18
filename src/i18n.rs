@@ -595,8 +595,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_help_search",
-        "  /                search name and description",
-        "  /                ad ve açıklamada ara",
+        "  /                search name and description (Up/Down: move)",
+        "  /                ad ve açıklamada ara (Yukarı/Aşağı: gez)",
     ),
     (
         "tui_help_filters",
