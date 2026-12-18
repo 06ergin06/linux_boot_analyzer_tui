@@ -116,14 +116,30 @@ pub fn checklist_of<'a>(
         .collect();
 
     items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    // Profiles may list several unit names for the same feature (ssh and
+    // sshd); after sorting, identical rules sit next to each other.
+    items.dedup();
     items
 }
 
 fn friendly_name(name: &str) -> &str {
-    let Some(label) = data().labels.get(name) else {
-        return name;
-    };
-    localized(&label.tr, &label.en)
+    if let Some(label) = data().labels.get(name) {
+        return localized(&label.tr, &label.en);
+    }
+    if let Some(key) = fallback_label_key(name) {
+        return i18n::t(key);
+    }
+    name
+}
+
+fn fallback_label_key(name: &str) -> Option<&'static str> {
+    match name {
+        "avahi-daemon.service" => Some("avahi_desc"),
+        "ModemManager.service" => Some("modem_desc"),
+        "NetworkManager-wait-online.service" => Some("nm_wait_online_desc"),
+        "sshd.service" => Some("ssh_desc"),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -229,6 +245,41 @@ mod tests {
         if let Some(index) = first_disable {
             assert!(items[..index].iter().all(|(enable, _)| *enable));
         }
+    }
+
+    #[test]
+    fn checklist_deduplicates_shared_labels_and_labels_missing_units() {
+        let items = checklist("developer");
+        let labels: Vec<&str> = items.iter().map(|(_, label)| *label).collect();
+
+        assert_eq!(
+            labels
+                .iter()
+                .filter(|label| **label == "SSH Remote Access")
+                .count(),
+            1,
+            "labels: {labels:?}"
+        );
+        assert!(
+            labels.contains(&"Local Network Discovery (Avahi)"),
+            "{labels:?}"
+        );
+        assert!(labels.contains(&"Cellular Modem Controller"), "{labels:?}");
+        assert!(labels.contains(&"Wait for Network Online"), "{labels:?}");
+        assert!(!labels.contains(&"avahi-daemon.service"), "{labels:?}");
+        assert!(!labels.contains(&"ModemManager.service"), "{labels:?}");
+        assert!(
+            !labels.contains(&"NetworkManager-wait-online.service"),
+            "{labels:?}"
+        );
+    }
+
+    #[test]
+    fn missing_label_translations_are_turkish_too() {
+        assert_eq!(
+            i18n::translation(Lang::Tr, "nm_wait_online_desc"),
+            "Ağ Bağlantısını Bekleme"
+        );
     }
 
     #[test]

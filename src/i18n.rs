@@ -843,6 +843,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "Ağ Yazıcısı Bulucu",
     ),
     (
+        "nm_wait_online_desc",
+        "Wait for Network Online",
+        "Ağ Bağlantısını Bekleme",
+    ),
+    (
         "mysql_desc",
         "MySQL / MariaDB Database",
         "MySQL / MariaDB Veritabanı",
