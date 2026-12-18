@@ -68,6 +68,23 @@ fn service(name: &str) -> Service {
     }
 }
 
+fn data_with_services(services: Vec<Service>, blame: Vec<BlameEntry>) -> SystemData {
+    SystemData {
+        info: SystemInfo {
+            os: "Test".to_string(),
+            kernel: "6.1.0".to_string(),
+            ram: "8 GB".to_string(),
+            uptime: "1m".to_string(),
+        },
+        boot: Err("n/a".to_string()),
+        blame: Ok(blame),
+        services: Ok(services),
+        autostart: Ok(Vec::new()),
+        backups: Ok(Vec::new()),
+        custom_profiles: Ok(Vec::new()),
+    }
+}
+
 fn add_device(app: &mut App) {
     if let Some(data) = app.data.as_mut()
         && let Ok(services) = &mut data.services
@@ -529,7 +546,12 @@ fn available_actions_follow_the_unit_state() {
     select_service_named(&mut app, "b.service");
     assert_eq!(
         app.available_actions(),
-        vec![Action::Disable, Action::Stop, Action::Mask]
+        vec![
+            Action::Disable,
+            Action::Stop,
+            Action::DisableAndStop,
+            Action::Mask
+        ]
     );
 
     select_service_named(&mut app, "a.service");
@@ -546,6 +568,69 @@ fn available_actions_follow_the_unit_state() {
 
     select_service_named(&mut app, "static.service");
     assert_eq!(app.available_actions(), vec![Action::Start, Action::Mask]);
+}
+
+#[test]
+fn disable_and_stop_is_offered_and_confirmed_for_an_active_enabled_unit() {
+    let mut app = app_with_services();
+    select_service_named(&mut app, "b.service");
+
+    app.handle_key(press(KeyCode::Char('a')));
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Enter));
+
+    assert_eq!(app.overlay, Overlay::Confirm);
+    assert_eq!(
+        app.confirmation_prompt(),
+        "Disable b.service at boot and stop it now?"
+    );
+}
+
+#[test]
+fn reload_keeps_the_selected_unit_when_it_is_still_visible() {
+    let mut app = app_with_services();
+    app.selected = 1;
+    assert_eq!(
+        app.selected_service().map(|service| service.name.as_str()),
+        Some("a.service")
+    );
+
+    let data = data_with_services(
+        vec![service("a.service"), service("b.service")],
+        vec![BlameEntry {
+            time: "5.000s".to_string(),
+            name: "a.service".to_string(),
+        }],
+    );
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender.send(data).expect("send data");
+
+    app.poll_data(&receiver);
+
+    assert_eq!(app.selected, 0);
+    assert_eq!(
+        app.selected_service().map(|service| service.name.as_str()),
+        Some("a.service")
+    );
+}
+
+#[test]
+fn reload_clamps_the_selection_when_the_visible_list_shrinks() {
+    let mut app = app_with_services();
+    app.selected = 1;
+
+    let data = data_with_services(vec![service("only.service")], Vec::new());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender.send(data).expect("send data");
+
+    app.poll_data(&receiver);
+
+    assert_eq!(app.selected, 0);
+    assert_eq!(
+        app.selected_service().map(|service| service.name.as_str()),
+        Some("only.service")
+    );
 }
 
 #[test]

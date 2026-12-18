@@ -237,6 +237,7 @@ fn action_menu_overlay_lists_the_available_actions() {
     let text = render_to_string(&app, 100, 24);
     assert!(text.contains("Disable"));
     assert!(text.contains("Stop"));
+    assert!(text.contains("Disable and Stop"));
     assert!(text.contains("Mask"));
     assert!(!text.contains("Unmask"));
 }
@@ -622,18 +623,46 @@ fn a_long_service_description_is_not_clipped() {
     };
 
     let lines = service_detail_lines_with(Some(&service), Some(&entry));
-    let height = detail_height(&lines, MIN_WIDTH, 26);
+    let height = service_detail_height(26);
 
-    assert_eq!(
-        height,
-        block_height(&lines, MIN_WIDTH),
-        "the detail pane must not clamp the mock description"
+    assert_eq!(height, SERVICE_DETAIL_HEIGHT);
+    assert!(
+        height >= block_height(&lines, MIN_WIDTH),
+        "the fixed detail pane is shorter than the mock description"
     );
 
     let text = render_service_detail_to_string(&lines, MIN_WIDTH, height);
 
     assert!(text.contains("END-OF-DESCRIPTION."), "{text}");
     assert!(text.contains("END-OF-SUGGESTION."), "{text}");
+}
+
+#[test]
+fn services_detail_pane_keeps_its_height_across_selection() {
+    let mut app = loaded_app(Tab::Services);
+    if let Some(data) = app.data.as_mut()
+        && let Ok(services) = &mut data.services
+    {
+        services.push(Service {
+            name: "zzz.service".to_string(),
+            active: "inactive".to_string(),
+            sub: "dead".to_string(),
+            description: String::new(),
+            enabled: "disabled".to_string(),
+        });
+    }
+
+    let details_row = |app: &mut App, selected: usize| {
+        app.selected = selected;
+        let text = render_to_string(app, 80, 24);
+        text.lines()
+            .position(|line| line.contains("Details"))
+            .expect("details pane title")
+    };
+
+    let first = details_row(&mut app, 0);
+    let second = details_row(&mut app, 1);
+    assert_eq!(first, second);
 }
 
 #[test]

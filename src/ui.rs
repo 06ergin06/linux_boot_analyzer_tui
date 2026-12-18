@@ -36,6 +36,7 @@ const SERVICE_SUB_STATE_WIDTH: u16 = 10;
 const SERVICE_ENABLED_WIDTH: u16 = 10;
 const SERVICE_TIME_WIDTH: u16 = 12;
 const SERVICE_TYPE_WIDTH: u16 = 10;
+const SERVICE_DETAIL_HEIGHT: u16 = 9;
 const PROFILES_NARROW_WIDTH: u16 = 100;
 const BACKUPS_STACKED_WIDTH: u16 = 114;
 
@@ -240,7 +241,7 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
     let [filter_area, table_area, detail_area] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(3),
-        Constraint::Length(detail_height(&detail, area.width, area.height)),
+        Constraint::Length(service_detail_height(area.height)),
     ])
     .areas(area);
 
@@ -1117,6 +1118,12 @@ fn block_height(lines: &[Line], width: u16) -> u16 {
 
 fn detail_height(lines: &[Line], width: u16, area_height: u16) -> u16 {
     block_height(lines, width)
+        .min(area_height.saturating_sub(4))
+        .max(4)
+}
+
+fn service_detail_height(area_height: u16) -> u16 {
+    SERVICE_DETAIL_HEIGHT
         .min(area_height.saturating_sub(4))
         .max(4)
 }

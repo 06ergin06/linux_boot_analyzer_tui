@@ -218,8 +218,18 @@ impl App {
     pub fn poll_data(&mut self, receiver: &Receiver<SystemData>) {
         match receiver.try_recv() {
             Ok(data) => {
+                let previous = self.selected_service().map(|service| service.name.clone());
                 self.data = Some(data);
                 self.loading = false;
+                let count = self.visible_services().len();
+                let fallback = self.selected.min(count.saturating_sub(1));
+                self.selected = previous
+                    .and_then(|name| {
+                        self.visible_services()
+                            .iter()
+                            .position(|service| service.name == name)
+                    })
+                    .unwrap_or(fallback);
             }
             Err(TryRecvError::Disconnected) => self.loading = false,
             Err(TryRecvError::Empty) => {}
@@ -1571,6 +1581,9 @@ fn available_actions_for(service: &Service) -> Vec<Action> {
             Action::Disable => !locked && profiles::is_enabled(enabled),
             Action::Start => !masked && !transitioning && service.active != "active",
             Action::Stop => !masked && !transitioning && service.active == "active",
+            Action::DisableAndStop => {
+                !locked && profiles::is_enabled(enabled) && service.active == "active"
+            }
             Action::Mask => !masked,
             Action::Unmask => masked,
         })

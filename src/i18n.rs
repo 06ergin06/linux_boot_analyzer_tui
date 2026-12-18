@@ -244,12 +244,21 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "No service selected.",
         "Servis seçilmedi.",
     ),
-    ("tui_action_enable", "Enable", "Etkinleştir"),
-    ("tui_action_disable", "Disable", "Kapat"),
-    ("tui_action_start", "Start", "Başlat"),
-    ("tui_action_stop", "Stop", "Durdur"),
+    (
+        "tui_action_enable",
+        "Enable at Boot",
+        "Açılışta Etkinleştir",
+    ),
+    ("tui_action_disable", "Disable at Boot", "Açılışta Kapat"),
+    ("tui_action_start", "Start Now", "Şimdi Başlat"),
+    ("tui_action_stop", "Stop Now", "Şimdi Durdur"),
+    (
+        "tui_action_disable_stop",
+        "Disable and Stop",
+        "Kapat ve Durdur",
+    ),
     ("tui_action_mask", "Mask", "Maskele"),
-    ("tui_action_unmask", "Unmask", "Maske kaldır"),
+    ("tui_action_unmask", "Unmask", "Maskeyi Kaldır"),
     (
         "tui_prompt_enable",
         "Enable {} at boot?",
@@ -259,6 +268,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "tui_prompt_disable",
         "Disable {} at boot?",
         "{} açılışta kapatılsın mı?",
+    ),
+    (
+        "tui_prompt_disable_stop",
+        "Disable {} at boot and stop it now?",
+        "{} açılışta kapatılsın ve şimdi durdurulsun mu?",
     ),
     (
         "tui_prompt_start",
@@ -605,8 +619,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_help_actions",
-        "  Enter or a       action menu (enable, disable, start, stop, mask)",
-        "  Enter veya a     işlem menüsü (etkinleştir, kapat, başlat, durdur, maskele)",
+        "  Enter or a       action menu (boot enable/disable, start/stop now, mask)",
+        "  Enter veya a     işlem menüsü (açılışta etkinleştir/kapat, şimdi başlat/durdur, maskele)",
     ),
     (
         "tui_help_log",

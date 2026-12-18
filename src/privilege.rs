@@ -34,16 +34,18 @@ pub enum Action {
     Disable,
     Start,
     Stop,
+    DisableAndStop,
     Mask,
     Unmask,
 }
 
 impl Action {
-    pub const ALL: [Action; 6] = [
+    pub const ALL: [Action; 7] = [
         Action::Enable,
         Action::Disable,
         Action::Start,
         Action::Stop,
+        Action::DisableAndStop,
         Action::Mask,
         Action::Unmask,
     ];
@@ -54,6 +56,7 @@ impl Action {
             Action::Disable => i18n::t("tui_action_disable"),
             Action::Start => i18n::t("tui_action_start"),
             Action::Stop => i18n::t("tui_action_stop"),
+            Action::DisableAndStop => i18n::t("tui_action_disable_stop"),
             Action::Mask => i18n::t("tui_action_mask"),
             Action::Unmask => i18n::t("tui_action_unmask"),
         }
@@ -65,6 +68,7 @@ impl Action {
             Action::Disable => "tui_prompt_disable",
             Action::Start => "tui_prompt_start",
             Action::Stop => "tui_prompt_stop",
+            Action::DisableAndStop => "tui_prompt_disable_stop",
             Action::Mask => "tui_prompt_mask",
             Action::Unmask => "tui_prompt_unmask",
         }
@@ -76,6 +80,7 @@ impl Action {
             Action::Disable => "disable",
             Action::Start => "start",
             Action::Stop => "stop",
+            Action::DisableAndStop => "disable",
             Action::Mask => "mask",
             Action::Unmask => "unmask",
         }
@@ -83,6 +88,19 @@ impl Action {
 }
 
 pub fn systemctl(action: Action, unit: &str, password: &str) -> Result<String, String> {
+    if action == Action::DisableAndStop {
+        return run(
+            &[
+                "systemctl",
+                "--no-pager",
+                "--no-ask-password",
+                "disable",
+                "--now",
+                unit,
+            ],
+            password,
+        );
+    }
     systemctl_many(action.verb(), &[unit], password)
 }
 
