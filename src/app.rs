@@ -109,6 +109,7 @@ enum Pending {
         path: PathBuf,
     },
     CreateBackup(BTreeMap<String, String>),
+    Journal(String),
 }
 
 impl Pending {
@@ -119,6 +120,7 @@ impl Pending {
                 | Pending::Bulk { .. }
                 | Pending::ApplyProfile { .. }
                 | Pending::RestoreBackup(..)
+                | Pending::Journal(..)
         )
     }
 }
@@ -126,6 +128,7 @@ impl Pending {
 enum CommandOutcome {
     Message(Result<String, String>),
     Info { title: String, lines: Vec<String> },
+    JournalNeedsPassword(String),
 }
 
 pub struct App {
@@ -271,6 +274,12 @@ impl App {
                     lines,
                     scroll: 0,
                 });
+            }
+            Ok(CommandOutcome::JournalNeedsPassword(unit)) => {
+                self.running = false;
+                self.pending = Some(Pending::Journal(unit));
+                self.password_input.clear();
+                self.overlay = Overlay::Password;
             }
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
         }
@@ -482,9 +491,10 @@ impl App {
             Some(Pending::RemoveCustomProfile { name, .. }) => {
                 i18n::fill(i18n::t("tui_delete_profile_prompt"), &[name])
             }
-            Some(Pending::AddAutostart { .. }) | Some(Pending::CreateBackup(..)) | None => {
-                i18n::t("tui_prompt_confirm").to_string()
-            }
+            Some(Pending::AddAutostart { .. })
+            | Some(Pending::CreateBackup(..))
+            | Some(Pending::Journal(_))
+            | None => i18n::t("tui_prompt_confirm").to_string(),
         }
     }
 
@@ -796,11 +806,16 @@ impl App {
         self.running = true;
         self.clear_message();
         thread::spawn(move || {
-            let text = system::journal(&unit, 200, password.as_deref());
-            let _ = sender.send(CommandOutcome::Info {
-                title: i18n::fill(i18n::t("tui_title_log"), &[&unit]),
-                lines: text.lines().map(str::to_string).collect(),
-            });
+            let outcome = match system::journal(&unit, 200) {
+                Ok(text) => journal_outcome(&unit, Ok(text)),
+                Err(_) => match password {
+                    Some(password) => {
+                        journal_outcome(&unit, system::journal_privileged(&unit, 200, &password))
+                    }
+                    None => CommandOutcome::JournalNeedsPassword(unit),
+                },
+            };
+            let _ = sender.send(outcome);
         });
     }
 
@@ -954,26 +969,8 @@ impl App {
         self.running = true;
         self.clear_message();
         thread::spawn(move || {
-            let result = match pending {
-                Pending::Action(action, unit) => privilege::systemctl(action, &unit, &password),
-                Pending::Bulk { plan, states } | Pending::ApplyProfile { plan, states } => {
-                    backups::create(states).and_then(|_| run_plan(&plan, &password))
-                }
-                Pending::RemoveAutostart { path, .. } => {
-                    autostart::remove(&path).map(|()| i18n::t("tui_autostart_removed").to_string())
-                }
-                Pending::AddAutostart { name, command } => autostart::add(&name, &command)
-                    .map(|path| i18n::fill(i18n::t("tui_created"), &[&path.display().to_string()])),
-                Pending::RestoreBackup(plan) => run_plan(&plan, &password),
-                Pending::RemoveBackup { path, .. } => {
-                    backups::remove(&path).map(|()| i18n::t("tui_backup_deleted").to_string())
-                }
-                Pending::RemoveCustomProfile { path, .. } => custom_profiles::remove(&path)
-                    .map(|()| i18n::t("custom_profile_deleted").to_string()),
-                Pending::CreateBackup(states) => backups::create(states)
-                    .map(|backup| i18n::fill(i18n::t("tui_saved_backup"), &[&backup.name])),
-            };
-            let _ = sender.send(CommandOutcome::Message(result));
+            let outcome = execute_pending(pending, &password);
+            let _ = sender.send(outcome);
         });
     }
 
@@ -1491,6 +1488,48 @@ impl App {
 impl Default for App {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn journal_outcome(unit: &str, result: Result<String, String>) -> CommandOutcome {
+    match result {
+        Ok(text) => CommandOutcome::Info {
+            title: i18n::fill(i18n::t("tui_title_log"), &[unit]),
+            lines: text.lines().map(str::to_string).collect(),
+        },
+        Err(error) => CommandOutcome::Message(Err(error)),
+    }
+}
+
+fn execute_pending(pending: Pending, password: &str) -> CommandOutcome {
+    match pending {
+        Pending::Action(action, unit) => {
+            CommandOutcome::Message(privilege::systemctl(action, &unit, password))
+        }
+        Pending::Bulk { plan, states } | Pending::ApplyProfile { plan, states } => {
+            CommandOutcome::Message(backups::create(states).and_then(|_| run_plan(&plan, password)))
+        }
+        Pending::RemoveAutostart { path, .. } => CommandOutcome::Message(
+            autostart::remove(&path).map(|()| i18n::t("tui_autostart_removed").to_string()),
+        ),
+        Pending::AddAutostart { name, command } => CommandOutcome::Message(
+            autostart::add(&name, &command)
+                .map(|path| i18n::fill(i18n::t("tui_created"), &[&path.display().to_string()])),
+        ),
+        Pending::RestoreBackup(plan) => CommandOutcome::Message(run_plan(&plan, password)),
+        Pending::RemoveBackup { path, .. } => CommandOutcome::Message(
+            backups::remove(&path).map(|()| i18n::t("tui_backup_deleted").to_string()),
+        ),
+        Pending::RemoveCustomProfile { path, .. } => CommandOutcome::Message(
+            custom_profiles::remove(&path).map(|()| i18n::t("custom_profile_deleted").to_string()),
+        ),
+        Pending::CreateBackup(states) => CommandOutcome::Message(
+            backups::create(states)
+                .map(|backup| i18n::fill(i18n::t("tui_saved_backup"), &[&backup.name])),
+        ),
+        Pending::Journal(unit) => {
+            journal_outcome(&unit, system::journal_privileged(&unit, 200, password))
+        }
     }
 }
 

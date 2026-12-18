@@ -250,27 +250,39 @@ fn merge_services(units: &str, mut file_states: HashMap<String, String>) -> Vec<
     services
 }
 
-pub fn journal_is_empty(output: &str) -> bool {
-    let trimmed = output.trim();
-    trimmed.is_empty() || trimmed.to_lowercase().contains("-- no entries --")
+pub fn journal(unit: &str, lines: usize) -> Result<String, String> {
+    let count = lines.to_string();
+    let output = Command::new("journalctl")
+        .args(["-u", unit, "--no-pager", "-n", count.as_str()])
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|err| i18n::fill(i18n::t("err_run"), &["journalctl", &err.to_string()]))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let lower = stderr.to_lowercase();
+
+    // Without journal read access journalctl can still exit 0 while only
+    // writing this hint to stderr; ask for the password in that case too.
+    if !output.status.success()
+        || lower.contains("no journal files were opened")
+        || lower.contains("insufficient permissions")
+    {
+        let message = stderr.trim();
+        if !message.is_empty() {
+            return Err(message.to_string());
+        }
+        return Err(i18n::fill(i18n::t("err_exit"), &["journalctl"]));
+    }
+
+    Ok(stdout)
 }
 
-pub fn journal(unit: &str, lines: usize, password: Option<&str>) -> String {
+pub fn journal_privileged(unit: &str, lines: usize, password: &str) -> Result<String, String> {
     let count = lines.to_string();
-    let args = ["-u", unit, "--no-pager", "-n", count.as_str()];
-
-    let unprivileged = run("journalctl", &args);
-    match unprivileged {
-        Ok(output) if !journal_is_empty(&output) => output,
-        other => match password {
-            Some(password) => privilege::run(
-                &["journalctl", "-u", unit, "--no-pager", "-n", count.as_str()],
-                password,
-            )
-            .unwrap_or_else(|err| err),
-            None => other.unwrap_or_else(|err| err),
-        },
-    }
+    privilege::run(
+        &["journalctl", "-u", unit, "--no-pager", "-n", count.as_str()],
+        password,
+    )
 }
 
 pub fn dependencies(unit: &str, reverse: bool) -> Result<String, String> {
@@ -493,15 +505,6 @@ mod tests {
                 "NetworkManager.service",
             ]
         );
-    }
-
-    #[test]
-    fn detects_empty_journal_output() {
-        assert!(journal_is_empty(""));
-        assert!(journal_is_empty("  -- No entries --  "));
-        assert!(!journal_is_empty(
-            "Oct 16 host systemd[1]: Started foo.service"
-        ));
     }
 
     #[test]

@@ -519,6 +519,26 @@ fn static_units_offer_mask_instead_of_disable() {
 }
 
 #[test]
+fn an_unreadable_journal_asks_for_a_password() {
+    let mut app = app_with_services();
+    app.running = true;
+    app.command_tx
+        .send(CommandOutcome::JournalNeedsPassword(
+            "b.service".to_string(),
+        ))
+        .expect("send outcome");
+
+    app.poll_command();
+
+    assert!(!app.running);
+    assert_eq!(app.overlay, Overlay::Password);
+    assert!(matches!(
+        app.pending.as_ref(),
+        Some(Pending::Journal(unit)) if unit == "b.service"
+    ));
+}
+
+#[test]
 fn a_failed_command_requests_a_reload() {
     let mut app = app_with_services();
     app.running = true;
