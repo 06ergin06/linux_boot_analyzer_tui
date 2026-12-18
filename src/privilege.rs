@@ -89,27 +89,6 @@ pub fn systemctl_many(verb: &str, units: &[&str], password: &str) -> Result<Stri
     run(&args, password)
 }
 
-pub fn disable_all(units: &[String], password: &str) -> Result<String, String> {
-    let mut disabled = 0;
-    let mut failures = Vec::new();
-
-    for unit in units {
-        match systemctl(Action::Disable, unit, password) {
-            Ok(_) => disabled += 1,
-            Err(error) => failures.push(format!("{unit}: {error}")),
-        }
-    }
-
-    if failures.is_empty() {
-        Ok(i18n::fill(
-            i18n::t("tui_disabled_count"),
-            &[&disabled.to_string()],
-        ))
-    } else {
-        Err(failures.join("\n"))
-    }
-}
-
 fn pam_fprintd_enabled() -> bool {
     static CACHED: OnceLock<bool> = OnceLock::new();
 

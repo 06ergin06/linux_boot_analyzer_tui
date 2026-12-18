@@ -83,7 +83,7 @@ pub struct InfoPane {
 
 enum Pending {
     Action(Action, String),
-    Bulk(Vec<String>),
+    Bulk(profiles::Plan),
     RemoveAutostart { name: String, path: PathBuf },
     AddAutostart { name: String, command: String },
     ApplyProfile(profiles::Plan),
@@ -444,9 +444,10 @@ impl App {
             Some(Pending::Action(action, unit)) => {
                 i18n::fill(i18n::t(action.prompt_key()), &[unit])
             }
-            Some(Pending::Bulk(units)) => {
-                i18n::fill(i18n::t("tui_prompt_bulk"), &[&units.len().to_string()])
-            }
+            Some(Pending::Bulk(plan)) => i18n::fill(
+                i18n::t("tui_prompt_bulk"),
+                &[&plan.disable.len().to_string()],
+            ),
             Some(Pending::RemoveAutostart { name, .. }) => {
                 i18n::fill(i18n::t("tui_remove_autostart"), &[name])
             }
@@ -901,7 +902,7 @@ impl App {
             self.notify(i18n::t("tui_nothing_to_optimize").to_string(), Level::Info);
             return;
         }
-        self.pending = Some(Pending::Bulk(units));
+        self.pending = Some(Pending::Bulk(self.build_plan(&[], &units)));
         self.overlay = Overlay::Confirm;
     }
 
@@ -934,7 +935,7 @@ impl App {
         thread::spawn(move || {
             let result = match pending {
                 Pending::Action(action, unit) => privilege::systemctl(action, &unit, &password),
-                Pending::Bulk(units) => privilege::disable_all(&units, &password),
+                Pending::Bulk(plan) => run_plan(&plan, &password),
                 Pending::RemoveAutostart { path, .. } => {
                     autostart::remove(&path).map(|()| i18n::t("tui_autostart_removed").to_string())
                 }

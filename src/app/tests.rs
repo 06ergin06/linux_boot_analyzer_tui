@@ -571,6 +571,13 @@ fn quick_optimize_asks_for_confirmation_on_the_analysis_tab() {
         app.confirmation_prompt(),
         "Disable 1 recommended service(s)?"
     );
+    match app.pending.as_ref() {
+        Some(Pending::Bulk(plan)) => {
+            assert_eq!(plan.disable, vec!["bluetooth.service".to_string()]);
+            assert_eq!(plan.stop, vec!["bluetooth.service".to_string()]);
+        }
+        _ => panic!("quick optimize should stage a bulk plan"),
+    }
 }
 
 #[test]
