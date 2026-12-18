@@ -118,6 +118,119 @@ fn service_state_labels_fit_the_enabled_column() {
 }
 
 #[test]
+fn unknown_state_values_are_left_alone() {
+    assert_eq!(state_label("something-new"), "something-new");
+}
+
+#[test]
+fn turkish_state_labels_fit_the_state_columns() {
+    for state in [
+        "active",
+        "inactive",
+        "failed",
+        "masked",
+        "enabled",
+        "enabled-runtime",
+        "disabled",
+        "static",
+        "indirect",
+        "generated",
+        "running",
+        "exited",
+        "dead",
+        "plugged",
+        "mounted",
+        "linked",
+        "waiting",
+        "listening",
+        "activating",
+        "deactivating",
+        "reloading",
+        "auto-restart",
+        "unknown",
+        "alias",
+        "transient",
+        "bad",
+        "start",
+        "stop",
+        "mounting",
+        "unmounting",
+        "maintenance",
+    ] {
+        let key = state_key(state).unwrap_or_else(|| panic!("no key for state {state}"));
+        let label = i18n::translation(Lang::Tr, key);
+        assert!(
+            label.chars().count() <= 10,
+            "Turkish state label {label:?} for {state} is wider than 10 columns"
+        );
+    }
+}
+
+#[test]
+fn turkish_table_headers_fit_their_columns() {
+    let delay = i18n::translation(Lang::Tr, "delay");
+    assert!(
+        delay.chars().count() <= AUTOSTART_DELAY_WIDTH as usize,
+        "Gecikme does not fit in {AUTOSTART_DELAY_WIDTH} columns"
+    );
+
+    let enable = i18n::translation(Lang::Tr, "tui_enable_count");
+    assert!(
+        enable.chars().count() <= PROFILE_COUNT_WIDTH as usize,
+        "Etkinleştir does not fit in {PROFILE_COUNT_WIDTH} columns"
+    );
+
+    let disable = i18n::translation(Lang::Tr, "tui_disable_count");
+    assert!(
+        disable.chars().count() <= PROFILE_DISABLE_WIDTH as usize,
+        "Kapat does not fit in {PROFILE_DISABLE_WIDTH} columns"
+    );
+}
+
+#[test]
+fn turkish_filter_bar_fits_the_minimum_width() {
+    let tr = |key| i18n::translation(Lang::Tr, key);
+    let statuses = [
+        "filter_all",
+        "filter_active",
+        "filter_inactive",
+        "filter_disabled",
+        "filter_masked",
+    ];
+    let types = [
+        "type_all",
+        "type_suggestion",
+        "type_critical",
+        "type_required",
+    ];
+    let sorts = ["tui_sort_name", "tui_sort_time"];
+    let mut widest = 0;
+
+    for status in statuses {
+        for kind in types {
+            for sort in sorts {
+                let line = format!(
+                    "f: {}={}   t: {}={}   s: {}={}   / {}",
+                    tr("tui_status"),
+                    tr(status),
+                    tr("tui_type_filter"),
+                    tr(kind),
+                    tr("tui_sort"),
+                    tr(sort),
+                    tr("tui_search"),
+                );
+                widest = widest.max(line.chars().count());
+            }
+        }
+    }
+
+    assert!(
+        widest <= MIN_WIDTH as usize,
+        "widest Turkish filter line is {widest} columns, terminal minimum is {MIN_WIDTH}"
+    );
+}
+
+#[test]
 fn action_menu_overlay_lists_the_available_actions() {
     let mut app = loaded_app(Tab::Services);
     app.overlay = Overlay::Menu;

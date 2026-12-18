@@ -711,6 +711,18 @@ fn export_report_writes_a_file_and_copies_it() {
 }
 
 #[test]
+fn long_system_labels_keep_a_space_before_the_value() {
+    for (label, value) in [("İşletim Sistemi:", "Linux"), ("Çalışma Süresi:", "1h")] {
+        let line = labelled(label, value);
+        assert!(
+            line.contains(&format!("{label} ")),
+            "label and value are glued together: {line:?}"
+        );
+        assert!(line.ends_with(value), "value clipped from {line:?}");
+    }
+}
+
+#[test]
 fn analysis_lines_summarise_the_snapshot() {
     let app = app_with_services();
     let text = app.analysis_lines().join("\n");

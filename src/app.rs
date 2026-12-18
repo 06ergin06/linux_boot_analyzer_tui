@@ -1549,7 +1549,7 @@ fn ctrl_c(key: KeyEvent) -> bool {
 }
 
 fn labelled(label: &str, value: &str) -> String {
-    format!("  {label:<10}{value}")
+    format!("  {label:<16} {value}")
 }
 
 fn available_actions_for(service: &Service) -> Vec<Action> {

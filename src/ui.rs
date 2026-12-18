@@ -25,6 +25,10 @@ use crate::{profiles, service_db};
 pub const MIN_WIDTH: u16 = 80;
 pub const MIN_HEIGHT: u16 = 24;
 
+const AUTOSTART_DELAY_WIDTH: u16 = 8;
+const PROFILE_COUNT_WIDTH: u16 = 11;
+const PROFILE_DISABLE_WIDTH: u16 = 9;
+
 pub fn fits(width: u16, height: u16) -> bool {
     width >= MIN_WIDTH && height >= MIN_HEIGHT
 }
@@ -441,7 +445,7 @@ fn render_autostart(frame: &mut Frame, app: &App, area: Rect) {
         [
             Constraint::Min(20),
             Constraint::Length(9),
-            Constraint::Length(6),
+            Constraint::Length(AUTOSTART_DELAY_WIDTH),
             Constraint::Min(20),
         ],
     )
@@ -507,19 +511,44 @@ fn delay_style(delay: u32) -> Style {
     }
 }
 
-fn state_label(state: &str) -> &str {
+fn state_key(state: &str) -> Option<&'static str> {
     match state {
-        "active" => i18n::t("filter_active"),
-        "inactive" => i18n::t("filter_inactive"),
-        "failed" => i18n::t("tui_state_failed"),
-        "masked" => i18n::t("filter_masked"),
-        "enabled" | "enabled-runtime" => i18n::t("tui_state_enabled"),
-        "disabled" => i18n::t("tui_state_disabled"),
-        "static" => i18n::t("tui_state_static"),
-        "indirect" => i18n::t("tui_state_indirect"),
-        "generated" => i18n::t("tui_state_generated"),
-        other => other,
+        "active" => Some("filter_active"),
+        "inactive" => Some("filter_inactive"),
+        "failed" => Some("tui_state_failed"),
+        "masked" => Some("filter_masked"),
+        "enabled" | "enabled-runtime" => Some("tui_state_enabled"),
+        "disabled" => Some("tui_state_disabled"),
+        "static" => Some("tui_state_static"),
+        "indirect" => Some("tui_state_indirect"),
+        "generated" => Some("tui_state_generated"),
+        "running" => Some("tui_state_running"),
+        "exited" => Some("tui_state_exited"),
+        "dead" => Some("tui_state_dead"),
+        "plugged" => Some("tui_state_plugged"),
+        "mounted" => Some("tui_state_mounted"),
+        "linked" => Some("tui_state_linked"),
+        "waiting" => Some("tui_state_waiting"),
+        "listening" => Some("tui_state_listening"),
+        "activating" => Some("tui_state_activating"),
+        "deactivating" => Some("tui_state_deactivating"),
+        "reloading" => Some("tui_state_reloading"),
+        "auto-restart" => Some("tui_state_auto_restart"),
+        "unknown" => Some("tui_state_unknown"),
+        "alias" => Some("tui_state_alias"),
+        "transient" => Some("tui_state_transient"),
+        "bad" => Some("tui_state_bad"),
+        "start" => Some("tui_state_start"),
+        "stop" => Some("tui_state_stop"),
+        "mounting" => Some("tui_state_mounting"),
+        "unmounting" => Some("tui_state_unmounting"),
+        "maintenance" => Some("tui_state_maintenance"),
+        _ => None,
     }
+}
+
+fn state_label(state: &str) -> &str {
+    state_key(state).map_or(state, |key| i18n::t(key))
 }
 
 fn render_profiles(frame: &mut Frame, app: &App, area: Rect) {
@@ -574,8 +603,8 @@ fn render_profile_list(frame: &mut Frame, app: &App, area: Rect) {
         rows,
         [
             Constraint::Min(14),
-            Constraint::Length(9),
-            Constraint::Length(9),
+            Constraint::Length(PROFILE_COUNT_WIDTH),
+            Constraint::Length(PROFILE_DISABLE_WIDTH),
         ],
     )
     .header(
