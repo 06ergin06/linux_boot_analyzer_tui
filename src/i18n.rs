@@ -300,6 +300,12 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tui_plan_disable", "disable", "kapat"),
     ("tui_plan_stop", "stop", "durdur"),
     (
+        "tui_plan_failed",
+        "{} failed: {} (completed: {})",
+        "{} başarısız: {} (tamamlanan: {})",
+    ),
+    ("tui_plan_none", "none", "yok"),
+    (
         "user_custom_profilleri",
         "User Custom Profiles",
         "Kullanıcı Özel Profilleri",

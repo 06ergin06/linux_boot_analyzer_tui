@@ -519,6 +519,57 @@ fn static_units_offer_mask_instead_of_disable() {
 }
 
 #[test]
+fn a_failed_command_requests_a_reload() {
+    let mut app = app_with_services();
+    app.running = true;
+    app.command_tx
+        .send(CommandOutcome::Message(Err("boom".to_string())))
+        .expect("send outcome");
+
+    app.poll_command();
+
+    assert!(!app.running);
+    assert!(app.reload_requested);
+    assert_eq!(app.level, Level::Error);
+    assert_eq!(app.message.as_deref(), Some("boom"));
+}
+
+#[test]
+fn run_plan_reports_completed_steps_when_a_step_fails() {
+    let plan = profiles::Plan {
+        enable: vec!["a.service".to_string()],
+        start: vec!["a.service".to_string()],
+        disable: Vec::new(),
+        stop: Vec::new(),
+    };
+    let mut calls = Vec::new();
+
+    let error = run_plan_with(&plan, "", |verb, units, _| {
+        calls.push((
+            verb.to_string(),
+            units
+                .iter()
+                .map(|unit| (*unit).to_string())
+                .collect::<Vec<_>>(),
+        ));
+        if verb == "start" {
+            Err("Failed to start a.service".to_string())
+        } else {
+            Ok(String::new())
+        }
+    })
+    .expect_err("plan should fail");
+
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1].0, "start");
+    assert!(
+        error.starts_with("start failed: Failed to start a.service"),
+        "message was: {error}"
+    );
+    assert!(error.contains("completed: enable"), "message was: {error}");
+}
+
+#[test]
 fn declining_a_confirmation_closes_the_overlay() {
     let mut app = app_with_services();
     app.handle_key(press(KeyCode::Char('a')));

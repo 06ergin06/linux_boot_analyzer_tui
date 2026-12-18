@@ -262,6 +262,7 @@ impl App {
                     self.password = None;
                 }
                 self.notify(error, Level::Error);
+                self.reload_requested = true;
             }
             Ok(CommandOutcome::Info { title, lines }) => {
                 self.running = false;
@@ -1533,19 +1534,41 @@ fn parse_delay(input: &str) -> Option<u32> {
 }
 
 fn run_plan(plan: &profiles::Plan, password: &str) -> Result<String, String> {
-    let steps: [(&str, &[String]); 4] = [
-        ("enable", &plan.enable),
-        ("start", &plan.start),
-        ("disable", &plan.disable),
-        ("stop", &plan.stop),
-    ];
+    run_plan_with(plan, password, privilege::systemctl_many)
+}
 
-    for (verb, units) in steps {
+fn run_plan_with(
+    plan: &profiles::Plan,
+    password: &str,
+    mut run: impl FnMut(&str, &[&str], &str) -> Result<String, String>,
+) -> Result<String, String> {
+    let steps: [(&str, &str, &[String]); 4] = [
+        ("enable", "tui_plan_enable", &plan.enable),
+        ("start", "tui_plan_start", &plan.start),
+        ("disable", "tui_plan_disable", &plan.disable),
+        ("stop", "tui_plan_stop", &plan.stop),
+    ];
+    let mut completed: Vec<&str> = Vec::new();
+
+    for (verb, label_key, units) in steps {
         if units.is_empty() {
             continue;
         }
         let names: Vec<&str> = units.iter().map(String::as_str).collect();
-        privilege::systemctl_many(verb, &names, password)?;
+        match run(verb, &names, password) {
+            Ok(_) => completed.push(i18n::t(label_key)),
+            Err(error) => {
+                let done = if completed.is_empty() {
+                    i18n::t("tui_plan_none").to_string()
+                } else {
+                    completed.join(", ")
+                };
+                return Err(i18n::fill(
+                    i18n::t("tui_plan_failed"),
+                    &[i18n::t(label_key), &error, &done],
+                ));
+            }
+        }
     }
 
     Ok(i18n::t("tui_done").to_string())
