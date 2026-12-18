@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config;
 use crate::i18n;
 use crate::process;
 
@@ -28,13 +29,14 @@ struct BackupFile {
     services: BTreeMap<String, String>,
 }
 
-pub fn dir() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".config/linux-boot-analyzer-tui/backups")
+fn dir() -> Option<PathBuf> {
+    config::app_dir().map(|dir| dir.join("backups"))
 }
 
 pub fn list() -> Result<Vec<Backup>, String> {
-    let dir = dir();
+    let Some(dir) = dir() else {
+        return Ok(Vec::new());
+    };
     let listing = match fs::read_dir(&dir) {
         Ok(listing) => listing,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -74,7 +76,7 @@ pub fn list() -> Result<Vec<Backup>, String> {
 }
 
 pub fn create(services: BTreeMap<String, String>) -> Result<Backup, String> {
-    let dir = dir();
+    let dir = dir().ok_or_else(|| i18n::t("err_no_config_dir").to_string())?;
     fs::create_dir_all(&dir).map_err(|err| {
         i18n::fill(
             i18n::t("err_create_dir"),

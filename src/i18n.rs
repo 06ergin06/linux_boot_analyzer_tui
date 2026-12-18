@@ -90,13 +90,12 @@ pub fn init() {
     set_lang(saved_language().unwrap_or_else(detect_language));
 }
 
-fn config_path() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".config/linux-boot-analyzer-tui/config.json")
+fn config_path() -> Option<PathBuf> {
+    crate::config::app_dir().map(|dir| dir.join("config.json"))
 }
 
 fn saved_language() -> Option<Lang> {
-    let contents = fs::read_to_string(config_path()).ok()?;
+    let contents = fs::read_to_string(config_path()?).ok()?;
     let json: serde_json::Value = serde_json::from_str(&contents).ok()?;
     Lang::from_code(json.get("lang")?.as_str()?)
 }
@@ -110,7 +109,9 @@ fn detect_language() -> Lang {
 }
 
 pub fn save_preference(lang: Lang) {
-    let path = config_path();
+    let Some(path) = config_path() else {
+        return;
+    };
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -742,6 +743,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "err_create_dir",
         "could not create {}: {}",
         "{} oluşturulamadı: {}",
+    ),
+    (
+        "err_no_config_dir",
+        "could not find the configuration directory",
+        "yapılandırma dizini bulunamadı",
     ),
     (
         "err_write_path",
