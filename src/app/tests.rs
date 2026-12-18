@@ -557,7 +557,12 @@ fn available_actions_follow_the_unit_state() {
     select_service_named(&mut app, "a.service");
     assert_eq!(
         app.available_actions(),
-        vec![Action::Enable, Action::Start, Action::Mask]
+        vec![
+            Action::Enable,
+            Action::EnableAndStart,
+            Action::Start,
+            Action::Mask
+        ]
     );
 
     select_service_named(&mut app, "masked.service");
@@ -568,6 +573,22 @@ fn available_actions_follow_the_unit_state() {
 
     select_service_named(&mut app, "static.service");
     assert_eq!(app.available_actions(), vec![Action::Start, Action::Mask]);
+}
+
+#[test]
+fn enable_and_start_is_offered_and_confirmed_for_a_stopped_disabled_unit() {
+    let mut app = app_with_services();
+    select_service_named(&mut app, "a.service");
+
+    app.handle_key(press(KeyCode::Char('a')));
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Enter));
+
+    assert_eq!(app.overlay, Overlay::Confirm);
+    assert_eq!(
+        app.confirmation_prompt(),
+        "Enable a.service at boot and start it now?"
+    );
 }
 
 #[test]

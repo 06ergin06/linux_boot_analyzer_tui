@@ -1579,6 +1579,13 @@ fn available_actions_for(service: &Service) -> Vec<Action> {
         .filter(|action| match action {
             Action::Enable => !locked && !profiles::is_enabled(enabled),
             Action::Disable => !locked && profiles::is_enabled(enabled),
+            Action::EnableAndStart => {
+                !locked
+                    && !masked
+                    && !transitioning
+                    && !profiles::is_enabled(enabled)
+                    && service.active != "active"
+            }
             Action::Start => !masked && !transitioning && service.active != "active",
             Action::Stop => !masked && !transitioning && service.active == "active",
             Action::DisableAndStop => {

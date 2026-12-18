@@ -31,6 +31,7 @@ const PAM_FILES: [&str; 3] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Enable,
+    EnableAndStart,
     Disable,
     Start,
     Stop,
@@ -40,8 +41,9 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 7] = [
+    pub const ALL: [Action; 8] = [
         Action::Enable,
+        Action::EnableAndStart,
         Action::Disable,
         Action::Start,
         Action::Stop,
@@ -53,6 +55,7 @@ impl Action {
     pub fn label(self) -> &'static str {
         match self {
             Action::Enable => i18n::t("tui_action_enable"),
+            Action::EnableAndStart => i18n::t("tui_action_enable_start"),
             Action::Disable => i18n::t("tui_action_disable"),
             Action::Start => i18n::t("tui_action_start"),
             Action::Stop => i18n::t("tui_action_stop"),
@@ -65,6 +68,7 @@ impl Action {
     pub fn prompt_key(self) -> &'static str {
         match self {
             Action::Enable => "tui_prompt_enable",
+            Action::EnableAndStart => "tui_prompt_enable_start",
             Action::Disable => "tui_prompt_disable",
             Action::Start => "tui_prompt_start",
             Action::Stop => "tui_prompt_stop",
@@ -77,6 +81,7 @@ impl Action {
     fn verb(self) -> &'static str {
         match self {
             Action::Enable => "enable",
+            Action::EnableAndStart => "enable",
             Action::Disable => "disable",
             Action::Start => "start",
             Action::Stop => "stop",
@@ -88,13 +93,13 @@ impl Action {
 }
 
 pub fn systemctl(action: Action, unit: &str, password: &str) -> Result<String, String> {
-    if action == Action::DisableAndStop {
+    if matches!(action, Action::EnableAndStart | Action::DisableAndStop) {
         return run(
             &[
                 "systemctl",
                 "--no-pager",
                 "--no-ask-password",
-                "disable",
+                action.verb(),
                 "--now",
                 unit,
             ],

@@ -249,6 +249,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "Enable at Boot",
         "Açılışta Etkinleştir",
     ),
+    (
+        "tui_action_enable_start",
+        "Enable and Start",
+        "Etkinleştir ve Başlat",
+    ),
     ("tui_action_disable", "Disable at Boot", "Açılışta Kapat"),
     ("tui_action_start", "Start Now", "Şimdi Başlat"),
     ("tui_action_stop", "Stop Now", "Şimdi Durdur"),
@@ -263,6 +268,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "tui_prompt_enable",
         "Enable {} at boot?",
         "{} açılışta etkinleştirilsin mi?",
+    ),
+    (
+        "tui_prompt_enable_start",
+        "Enable {} at boot and start it now?",
+        "{} açılışta etkinleştirilsin ve şimdi başlatılsın mı?",
     ),
     (
         "tui_prompt_disable",
