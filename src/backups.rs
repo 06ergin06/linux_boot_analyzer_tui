@@ -4,10 +4,14 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::i18n;
+use crate::process;
+
+const DATE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub struct Backup {
@@ -116,7 +120,9 @@ pub fn remove(path: &Path) -> Result<(), String> {
 fn now() -> (String, String) {
     const FORMAT: &str = "+%Y-%m-%d_%H-%M-%S|%d.%m.%Y %H:%M:%S";
 
-    if let Ok(output) = Command::new("date").arg(FORMAT).output()
+    let mut command = Command::new("date");
+    command.arg(FORMAT);
+    if let Ok(output) = process::output(command, None, DATE_TIMEOUT)
         && output.status.success()
     {
         let text = String::from_utf8_lossy(&output.stdout).trim().to_string();

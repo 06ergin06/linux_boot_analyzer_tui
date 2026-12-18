@@ -395,6 +395,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     ("tui_done", "Done.", "Tamamlandı."),
     (
+        "tui_worker_failed",
+        "Background task failed unexpectedly",
+        "Arka plan görevi beklenmedik şekilde başarısız oldu",
+    ),
+    (
         "tui_nothing_to_optimize",
         "Nothing to optimize.",
         "Optimize edilecek bir şey yok.",
@@ -716,6 +721,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     ("err_run", "could not run {}: {}", "{} çalıştırılamadı: {}"),
     ("err_exit", "{} exited with an error", "{} hata verdi"),
+    ("err_timeout", "{} timed out", "{} zaman aşımına uğradı"),
     (
         "err_exit_detail",
         "{} exited with an error: {}",

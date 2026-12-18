@@ -2,11 +2,14 @@
 //! unit names are passed as arguments, never through a shell.
 
 use std::fs;
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use crate::i18n;
+use crate::process;
+
+const SUDO_TIMEOUT: Duration = Duration::from_secs(30);
 
 const PAM_FILES: [&str; 3] = [
     "/etc/pam.d/sudo",
@@ -116,25 +119,12 @@ pub fn run(args: &[&str], password: &str) -> Result<String, String> {
             .env("DBUS_SYSTEM_BUS_ADDRESS", DISABLED_BUS);
     }
 
-    let mut child = command
-        .args(args)
-        .env("LC_ALL", "C")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|err| i18n::fill(i18n::t("err_sudo"), &[&err.to_string()]))?;
-
-    if let Some(stdin) = child.stdin.as_mut() {
-        writeln!(stdin, "{password}")
-            .map_err(|err| i18n::fill(i18n::t("err_sudo_password"), &[&err.to_string()]))?;
-    }
-    // Close stdin so sudo stops waiting for input.
-    drop(child.stdin.take());
-
-    let output = child
-        .wait_with_output()
-        .map_err(|err| i18n::fill(i18n::t("err_sudo_failed"), &[&err.to_string()]))?;
+    command.args(args).env("LC_ALL", "C");
+    let input = format!("{password}\n");
+    let output = process::output(command, Some(&input), SUDO_TIMEOUT).map_err(|err| match err {
+        process::Error::TimedOut => i18n::fill(i18n::t("err_timeout"), &["sudo"]),
+        process::Error::Io(err) => i18n::fill(i18n::t("err_sudo"), &[&err.to_string()]),
+    })?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);

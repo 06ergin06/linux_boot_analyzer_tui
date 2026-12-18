@@ -9,6 +9,7 @@ mod custom_profiles;
 mod filters;
 mod i18n;
 mod privilege;
+mod process;
 mod profiles;
 mod service_db;
 mod system;

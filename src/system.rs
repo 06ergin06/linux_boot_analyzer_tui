@@ -3,12 +3,16 @@
 use std::collections::HashMap;
 use std::fs;
 use std::process::Command;
+use std::time::Duration;
 
 use crate::autostart::{self, AutostartEntry};
 use crate::backups::{self, Backup};
 use crate::custom_profiles::{self, CustomProfile};
 use crate::i18n;
 use crate::privilege;
+use crate::process;
+
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub struct SystemData {
     pub info: SystemInfo,
@@ -33,11 +37,10 @@ pub fn load() -> SystemData {
 }
 
 fn run(program: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new(program)
-        .args(args)
-        .env("LC_ALL", "C")
-        .output()
-        .map_err(|err| i18n::fill(i18n::t("err_run"), &[program, &err.to_string()]))?;
+    let mut command = Command::new(program);
+    command.args(args).env("LC_ALL", "C");
+    let output = process::output(command, None, COMMAND_TIMEOUT)
+        .map_err(|err| command_error(program, err))?;
 
     if !output.status.success() {
         return Err(exit_error(
@@ -47,6 +50,13 @@ fn run(program: &str, args: &[&str]) -> Result<String, String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn command_error(program: &str, err: process::Error) -> String {
+    match err {
+        process::Error::TimedOut => i18n::fill(i18n::t("err_timeout"), &[program]),
+        process::Error::Io(err) => i18n::fill(i18n::t("err_run"), &[program, &err.to_string()]),
+    }
 }
 
 fn exit_error(program: &str, stderr: &str) -> String {
@@ -262,11 +272,12 @@ fn merge_services(units: &str, mut file_states: HashMap<String, String>) -> Vec<
 
 pub fn journal(unit: &str, lines: usize) -> Result<String, String> {
     let count = lines.to_string();
-    let output = Command::new("journalctl")
+    let mut command = Command::new("journalctl");
+    command
         .args(["-u", unit, "--no-pager", "-n", count.as_str()])
-        .env("LC_ALL", "C")
-        .output()
-        .map_err(|err| i18n::fill(i18n::t("err_run"), &["journalctl", &err.to_string()]))?;
+        .env("LC_ALL", "C");
+    let output = process::output(command, None, COMMAND_TIMEOUT)
+        .map_err(|err| command_error("journalctl", err))?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr);
     let lower = stderr.to_lowercase();

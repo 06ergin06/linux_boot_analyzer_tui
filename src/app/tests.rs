@@ -519,6 +519,23 @@ fn static_units_offer_mask_instead_of_disable() {
 }
 
 #[test]
+fn a_panicking_worker_reports_an_error() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    spawn_command_worker(sender, || panic!("boom"));
+
+    let outcome = receiver
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("worker outcome");
+
+    match outcome {
+        CommandOutcome::Message(Err(message)) => {
+            assert_eq!(message, "Background task failed unexpectedly");
+        }
+        _ => panic!("expected an error message"),
+    }
+}
+
+#[test]
 fn an_unreadable_journal_asks_for_a_password() {
     let mut app = app_with_services();
     app.running = true;

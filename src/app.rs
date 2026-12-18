@@ -807,17 +807,14 @@ impl App {
         }
         self.running = true;
         self.clear_message();
-        thread::spawn(move || {
-            let outcome = match system::journal(&unit, 200) {
-                Ok(text) => journal_outcome(&unit, Ok(text)),
-                Err(_) => match password {
-                    Some(password) => {
-                        journal_outcome(&unit, system::journal_privileged(&unit, 200, &password))
-                    }
-                    None => CommandOutcome::JournalNeedsPassword(unit),
-                },
-            };
-            let _ = sender.send(outcome);
+        spawn_command_worker(sender, move || match system::journal(&unit, 200) {
+            Ok(text) => journal_outcome(&unit, Ok(text)),
+            Err(_) => match password {
+                Some(password) => {
+                    journal_outcome(&unit, system::journal_privileged(&unit, 200, &password))
+                }
+                None => CommandOutcome::JournalNeedsPassword(unit),
+            },
         });
     }
 
@@ -835,7 +832,7 @@ impl App {
         }
         self.running = true;
         self.clear_message();
-        thread::spawn(move || {
+        spawn_command_worker(sender, move || {
             let text = system::dependencies(&unit, reverse).unwrap_or_else(|err| err);
             let key = if reverse {
                 "tui_title_reverse_dependencies"
@@ -843,10 +840,10 @@ impl App {
                 "tui_title_dependencies"
             };
             let title = i18n::fill(i18n::t(key), &[&unit]);
-            let _ = sender.send(CommandOutcome::Info {
+            CommandOutcome::Info {
                 title,
                 lines: text.lines().map(str::to_string).collect(),
-            });
+            }
         });
     }
 
@@ -970,10 +967,7 @@ impl App {
         let sender = self.command_tx.clone();
         self.running = true;
         self.clear_message();
-        thread::spawn(move || {
-            let outcome = execute_pending(pending, &password);
-            let _ = sender.send(outcome);
-        });
+        spawn_command_worker(sender, move || execute_pending(pending, &password));
     }
 
     fn perform(&mut self, pending: Pending) {
@@ -1491,6 +1485,21 @@ impl Default for App {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn spawn_command_worker(
+    sender: Sender<CommandOutcome>,
+    work: impl FnOnce() -> CommandOutcome + Send + 'static,
+) {
+    // A worker that panics must still clear the app's running flag: report an
+    // error through the same channel instead of leaving every action blocked.
+    thread::spawn(move || {
+        let outcome =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| {
+                CommandOutcome::Message(Err(i18n::t("tui_worker_failed").to_string()))
+            });
+        let _ = sender.send(outcome);
+    });
 }
 
 fn journal_outcome(unit: &str, result: Result<String, String>) -> CommandOutcome {
