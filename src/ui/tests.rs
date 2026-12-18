@@ -322,6 +322,64 @@ fn backups_tab_lists_restore_points() {
 }
 
 #[test]
+fn profiles_layout_shows_full_profile_names_at_eighty_columns() {
+    let app = loaded_app(Tab::Profiles);
+    let text = render_to_string(&app, 80, 24);
+    assert!(text.contains("Minimum Services"), "{text}");
+    assert!(text.contains("Developer Mode"), "{text}");
+    assert!(text.contains("Office Mode"), "{text}");
+}
+
+#[test]
+fn backups_stacked_layout_shows_full_names_at_eighty_columns() {
+    let mut app = loaded_app(Tab::Backups);
+    let name = "Restore Point (19.12.2026 00:44:07)";
+    if let Some(data) = app.data.as_mut() {
+        data.backups = Ok(vec![crate::backups::Backup {
+            name: name.to_string(),
+            timestamp: "2026-12-19_00-44-07".to_string(),
+            path: std::path::PathBuf::from("/tmp/backup.json"),
+            services: std::collections::BTreeMap::from([(
+                "cups.service".to_string(),
+                "disabled".to_string(),
+            )]),
+        }]);
+    }
+
+    let text = render_to_string(&app, 80, 24);
+    assert!(text.contains(name), "{text}");
+    assert!(text.contains("Details"), "{text}");
+}
+
+#[test]
+fn services_table_fits_eighty_columns_without_clipping_headers() {
+    let mut app = loaded_app(Tab::Services);
+    if let Some(data) = app.data.as_mut() {
+        data.blame = Ok(vec![BlameEntry {
+            time: "1min 50.857s".to_string(),
+            name: "NetworkManager.service".to_string(),
+        }]);
+    }
+
+    let text = render_to_string(&app, 80, 24);
+    let header = text
+        .lines()
+        .find(|line| line.contains("Service") && line.contains("State"))
+        .expect("services header");
+    assert!(header.contains("Sub State"), "{header}");
+    assert!(!header.contains("Type"), "{header}");
+    assert!(text.contains("NetworkManager.service"), "{text}");
+    assert!(text.contains("1min 50.857s"), "{text}");
+
+    let wide = render_to_string(&app, 100, 24);
+    let wide_header = wide
+        .lines()
+        .find(|line| line.contains("Service") && line.contains("State"))
+        .expect("wide services header");
+    assert!(wide_header.contains("Type"), "{wide_header}");
+}
+
+#[test]
 fn services_title_shows_the_unit_type_and_count() {
     let app = loaded_app(Tab::Services);
     let text = render_to_string(&app, 100, 24);
