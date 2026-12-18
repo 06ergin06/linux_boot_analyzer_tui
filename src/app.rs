@@ -83,13 +83,31 @@ pub struct InfoPane {
 
 enum Pending {
     Action(Action, String),
-    Bulk(profiles::Plan),
-    RemoveAutostart { name: String, path: PathBuf },
-    AddAutostart { name: String, command: String },
-    ApplyProfile(profiles::Plan),
+    Bulk {
+        plan: profiles::Plan,
+        states: BTreeMap<String, String>,
+    },
+    RemoveAutostart {
+        name: String,
+        path: PathBuf,
+    },
+    AddAutostart {
+        name: String,
+        command: String,
+    },
+    ApplyProfile {
+        plan: profiles::Plan,
+        states: BTreeMap<String, String>,
+    },
     RestoreBackup(profiles::Plan),
-    RemoveBackup { name: String, path: PathBuf },
-    RemoveCustomProfile { name: String, path: PathBuf },
+    RemoveBackup {
+        name: String,
+        path: PathBuf,
+    },
+    RemoveCustomProfile {
+        name: String,
+        path: PathBuf,
+    },
     CreateBackup(BTreeMap<String, String>),
 }
 
@@ -98,8 +116,8 @@ impl Pending {
         matches!(
             self,
             Pending::Action(..)
-                | Pending::Bulk(..)
-                | Pending::ApplyProfile(..)
+                | Pending::Bulk { .. }
+                | Pending::ApplyProfile { .. }
                 | Pending::RestoreBackup(..)
         )
     }
@@ -444,14 +462,14 @@ impl App {
             Some(Pending::Action(action, unit)) => {
                 i18n::fill(i18n::t(action.prompt_key()), &[unit])
             }
-            Some(Pending::Bulk(plan)) => i18n::fill(
+            Some(Pending::Bulk { plan, .. }) => i18n::fill(
                 i18n::t("tui_prompt_bulk"),
                 &[&plan.disable.len().to_string()],
             ),
             Some(Pending::RemoveAutostart { name, .. }) => {
                 i18n::fill(i18n::t("tui_remove_autostart"), &[name])
             }
-            Some(Pending::ApplyProfile(plan)) => {
+            Some(Pending::ApplyProfile { plan, .. }) => {
                 i18n::fill(i18n::t("tui_apply_profile_prompt"), &[&plan.summary()])
             }
             Some(Pending::RestoreBackup(plan)) => {
@@ -902,7 +920,9 @@ impl App {
             self.notify(i18n::t("tui_nothing_to_optimize").to_string(), Level::Info);
             return;
         }
-        self.pending = Some(Pending::Bulk(self.build_plan(&[], &units)));
+        let plan = self.build_plan(&[], &units);
+        let states = self.backup_states();
+        self.pending = Some(Pending::Bulk { plan, states });
         self.overlay = Overlay::Confirm;
     }
 
@@ -935,15 +955,15 @@ impl App {
         thread::spawn(move || {
             let result = match pending {
                 Pending::Action(action, unit) => privilege::systemctl(action, &unit, &password),
-                Pending::Bulk(plan) => run_plan(&plan, &password),
+                Pending::Bulk { plan, states } | Pending::ApplyProfile { plan, states } => {
+                    backups::create(states).and_then(|_| run_plan(&plan, &password))
+                }
                 Pending::RemoveAutostart { path, .. } => {
                     autostart::remove(&path).map(|()| i18n::t("tui_autostart_removed").to_string())
                 }
                 Pending::AddAutostart { name, command } => autostart::add(&name, &command)
                     .map(|path| i18n::fill(i18n::t("tui_created"), &[&path.display().to_string()])),
-                Pending::ApplyProfile(plan) | Pending::RestoreBackup(plan) => {
-                    run_plan(&plan, &password)
-                }
+                Pending::RestoreBackup(plan) => run_plan(&plan, &password),
                 Pending::RemoveBackup { path, .. } => {
                     backups::remove(&path).map(|()| i18n::t("tui_backup_deleted").to_string())
                 }
@@ -1143,20 +1163,22 @@ impl App {
         }
     }
 
-    fn begin_create_backup(&mut self) {
-        if self.tab != Tab::Profiles && self.tab != Tab::Backups {
-            return;
-        }
-        let states = self
-            .services()
+    fn backup_states(&self) -> BTreeMap<String, String> {
+        self.services()
             .map(|services| {
                 services
                     .iter()
                     .map(|service| (service.name.clone(), service.enabled.clone()))
                     .collect()
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
 
+    fn begin_create_backup(&mut self) {
+        if self.tab != Tab::Profiles && self.tab != Tab::Backups {
+            return;
+        }
+        let states = self.backup_states();
         self.perform(Pending::CreateBackup(states));
     }
 
@@ -1177,8 +1199,8 @@ impl App {
             self.notify(i18n::t("tui_profile_matches").to_string(), Level::Info);
             return;
         }
-
-        self.pending = Some(Pending::ApplyProfile(plan));
+        let states = self.backup_states();
+        self.pending = Some(Pending::ApplyProfile { plan, states });
         self.overlay = Overlay::Confirm;
     }
 

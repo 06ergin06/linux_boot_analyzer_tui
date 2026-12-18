@@ -572,9 +572,13 @@ fn quick_optimize_asks_for_confirmation_on_the_analysis_tab() {
         "Disable 1 recommended service(s)?"
     );
     match app.pending.as_ref() {
-        Some(Pending::Bulk(plan)) => {
+        Some(Pending::Bulk { plan, states }) => {
             assert_eq!(plan.disable, vec!["bluetooth.service".to_string()]);
             assert_eq!(plan.stop, vec!["bluetooth.service".to_string()]);
+            assert_eq!(
+                states.get("bluetooth.service").map(String::as_str),
+                Some("enabled")
+            );
         }
         _ => panic!("quick optimize should stage a bulk plan"),
     }
@@ -774,6 +778,15 @@ fn applying_a_profile_confirms_with_a_plan() {
     app.handle_key(press(KeyCode::Char('a')));
     assert_eq!(app.overlay, Overlay::Confirm);
     assert!(app.confirmation_prompt().starts_with("Apply this profile?"));
+    match app.pending.as_ref() {
+        Some(Pending::ApplyProfile { states, .. }) => {
+            assert_eq!(
+                states.get("cups.service").map(String::as_str),
+                Some("enabled")
+            );
+        }
+        _ => panic!("applying a profile should snapshot the unit states"),
+    }
 }
 
 fn add_custom_profile(app: &mut App, name: &str, services: &[(&str, &str)]) {
