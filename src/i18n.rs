@@ -438,6 +438,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tui_created", "Created {}", "Oluşturuldu: {}"),
     ("tui_saved_backup", "Saved {}", "Kaydedildi: {}"),
     (
+        "restore_point_name",
+        "Restore Point ({})",
+        "Geri Dönüş Noktası ({})",
+    ),
+    (
         "tui_name_required",
         "A name is required.",
         "Bir isim gerekli.",

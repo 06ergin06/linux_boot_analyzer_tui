@@ -83,7 +83,7 @@ pub fn create(services: BTreeMap<String, String>) -> Result<Backup, String> {
     })?;
 
     let (timestamp, pretty) = now();
-    let name = format!("Restore point {pretty}");
+    let name = i18n::fill(i18n::t("restore_point_name"), &[&pretty]);
     let path = dir.join(format!("backup_{timestamp}.json"));
 
     let file = BackupFile {
@@ -164,6 +164,12 @@ mod tests {
             parsed.services.get("sshd.service").map(String::as_str),
             Some("enabled")
         );
+    }
+
+    #[test]
+    fn restore_point_name_uses_the_translated_template() {
+        let name = i18n::fill(i18n::t("restore_point_name"), &["19.12.2026 10:00:00"]);
+        assert_eq!(name, "Restore Point (19.12.2026 10:00:00)");
     }
 
     #[test]
