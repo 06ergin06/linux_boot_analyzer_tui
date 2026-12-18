@@ -159,9 +159,9 @@ fn starts_on_the_analysis_tab() {
 }
 
 #[test]
-fn defaults_show_disable_recommendations_sorted_by_boot_time() {
+fn defaults_show_all_services_sorted_by_boot_time() {
     let app = App::new();
-    assert_eq!(app.service_type_filter, ServiceTypeFilter::Suggestion);
+    assert_eq!(app.service_type_filter, ServiceTypeFilter::All);
     assert_eq!(app.sort, SortBy::BootTime);
     assert_eq!(app.view, ServiceView::Services);
 }

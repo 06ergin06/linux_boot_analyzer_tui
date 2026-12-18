@@ -188,7 +188,7 @@ impl App {
             analysis_scroll: 0,
             loading: true,
             status_filter: StatusFilter::All,
-            service_type_filter: ServiceTypeFilter::Suggestion,
+            service_type_filter: ServiceTypeFilter::All,
             sort: SortBy::BootTime,
             query: String::new(),
             searching: false,
