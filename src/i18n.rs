@@ -90,13 +90,12 @@ pub fn init() {
     set_lang(saved_language().unwrap_or_else(detect_language));
 }
 
-fn config_path() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".config/linux-boot-analyzer-tui/config.json")
+fn config_path() -> Option<PathBuf> {
+    crate::config::app_dir().map(|dir| dir.join("config.json"))
 }
 
 fn saved_language() -> Option<Lang> {
-    let contents = fs::read_to_string(config_path()).ok()?;
+    let contents = fs::read_to_string(config_path()?).ok()?;
     let json: serde_json::Value = serde_json::from_str(&contents).ok()?;
     Lang::from_code(json.get("lang")?.as_str()?)
 }
@@ -110,7 +109,9 @@ fn detect_language() -> Lang {
 }
 
 pub fn save_preference(lang: Lang) {
-    let path = config_path();
+    let Some(path) = config_path() else {
+        return;
+    };
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -122,7 +123,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tab_services", "Services", "Servisler"),
     ("tab_autostart", "Autostart", "Başlangıç"),
     ("tab_profiles", "Profiles", "Profiller"),
-    ("tab_backups", "Backups", "Yedekler"),
+    ("tab_backups", "Backups", "Geri Dönüş"),
     (
         "view_services",
         "Services (.service)",
@@ -142,19 +143,19 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     ("sub_state", "Sub State", "Alt Durum"),
     ("tui_system", "System", "Sistem"),
-    ("sys_os", "OS:", "Sistem:"),
+    ("sys_os", "OS:", "İşletim Sistemi:"),
     ("sys_kernel", "Kernel:", "Çekirdek:"),
     ("sys_ram", "RAM:", "Bellek:"),
-    ("sys_uptime", "Uptime:", "Çalışma:"),
+    ("sys_uptime", "Uptime:", "Çalışma Süresi:"),
     ("boot_suresi", "Boot Time", "Açılış Süresi"),
     ("toplam_boot", "Total Boot Time", "Toplam Açılış Süresi"),
-    ("comp_firmware", "Firmware", "Donanım (Firmware)"),
+    ("comp_firmware", "Firmware", "Ürün Yazılımı (Firmware)"),
     ("comp_loader", "Loader", "Önyükleyici (Loader)"),
     ("comp_kernel", "Kernel", "Çekirdek (Kernel)"),
     (
         "comp_initrd",
         "Initrd (Early Boot)",
-        "Başlangıç Arayüzü (Initrd)",
+        "Başlangıç RAM Diski (Initrd)",
     ),
     ("comp_userspace", "Userspace", "Kullanıcı Alanı (Userspace)"),
     (
@@ -165,7 +166,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "no_optimizable_services",
         "No recommended service to disable; the system is in an optimal state!",
-        "Kapatılması önerilen bir hizmet yok; sistem en iyi durumda!",
+        "Kapatılması önerilen bir servis yok; sistem en iyi durumda!",
     ),
     (
         "tui_slowest_services",
@@ -175,15 +176,15 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_optimize_hint",
         "Press 'o' to disable every recommended service.",
-        "Tüm önerilen hizmetleri kapatmak için 'o' tuşuna basın.",
+        "Tüm önerilen servisleri kapatmak için 'o' tuşuna basın.",
     ),
     (
         "tui_suggested_services",
         "Recommended services:",
-        "Önerilen hizmetler:",
+        "Önerilen servisler:",
     ),
     ("tui_second", "s", "sn"),
-    ("service_name", "Service", "Hizmet"),
+    ("service_name", "Service", "Servis"),
     ("filter_active", "Active", "Aktif"),
     ("tui_boot_config", "Enabled", "Etkin"),
     ("time", "Time", "Süre"),
@@ -191,7 +192,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tui_details", "Details", "Detaylar"),
     ("tui_status", "status", "durum"),
     ("tui_type_filter", "type", "tür"),
-    ("tui_sort", "sort", "sıralama"),
+    ("tui_sort", "sort", "sırala"),
     ("tui_search", "search", "ara"),
     ("tui_sort_name", "name", "ad"),
     ("tui_sort_time", "boot time", "açılış süresi"),
@@ -206,34 +207,82 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tui_type_suggestion", "Suggestion", "Öneri"),
     ("tui_type_critical", "Critical", "Kritik"),
     ("tui_type_required", "Required", "Gerekli"),
-    ("tui_state_enabled", "enabled", "etkin"),
-    ("tui_state_disabled", "disabled", "devre dışı"),
-    ("tui_state_failed", "failed", "başarısız"),
+    ("tui_state_enabled", "enabled", "Etkin"),
+    ("tui_state_disabled", "disabled", "Devre Dışı"),
+    ("tui_state_failed", "failed", "Başarısız"),
+    ("tui_state_static", "static", "Statik"),
+    ("tui_state_indirect", "indirect", "Dolaylı"),
+    ("tui_state_generated", "generated", "Üretilmiş"),
+    ("tui_state_running", "running", "Çalışıyor"),
+    ("tui_state_exited", "exited", "Tamamlandı"),
+    ("tui_state_dead", "dead", "Durdu"),
+    ("tui_state_plugged", "plugged", "Takılı"),
+    ("tui_state_mounted", "mounted", "Bağlı"),
+    ("tui_state_linked", "linked", "Bağlantılı"),
+    ("tui_state_waiting", "waiting", "Bekliyor"),
+    ("tui_state_listening", "listening", "Dinliyor"),
+    ("tui_state_activating", "activating", "Başlıyor"),
+    ("tui_state_deactivating", "deactivating", "Kapanıyor"),
+    ("tui_state_reloading", "reloading", "Yenileme"),
+    ("tui_state_auto_restart", "auto-restart", "Oto-başlat"),
+    ("tui_state_unknown", "unknown", "Bilinmiyor"),
+    ("tui_state_alias", "alias", "Takma ad"),
+    ("tui_state_transient", "transient", "Geçici"),
+    ("tui_state_bad", "bad", "Hatalı"),
+    ("tui_state_start", "start", "Başlıyor"),
+    ("tui_state_stop", "stop", "Durdurma"),
+    ("tui_state_mounting", "mounting", "Bağlanıyor"),
+    ("tui_state_unmounting", "unmounting", "Ayrılıyor"),
+    ("tui_state_maintenance", "maintenance", "Bakımda"),
     (
         "tui_no_kb_entry",
         "No knowledge-base entry for this service.",
-        "Bu hizmet için bilgi tabanı kaydı bulunamadı.",
+        "Bu servis için bilgi tabanı kaydı bulunamadı.",
     ),
     (
         "tui_no_service_selected",
         "No service selected.",
         "Servis seçilmedi.",
     ),
-    ("tui_action_enable", "Enable", "Etkinleştir"),
-    ("tui_action_disable", "Disable", "Kapat"),
-    ("tui_action_start", "Start", "Başlat"),
-    ("tui_action_stop", "Stop", "Durdur"),
+    (
+        "tui_action_enable",
+        "Enable at Boot",
+        "Açılışta Etkinleştir",
+    ),
+    (
+        "tui_action_enable_start",
+        "Enable and Start",
+        "Etkinleştir ve Başlat",
+    ),
+    ("tui_action_disable", "Disable at Boot", "Açılışta Kapat"),
+    ("tui_action_start", "Start Now", "Şimdi Başlat"),
+    ("tui_action_stop", "Stop Now", "Şimdi Durdur"),
+    (
+        "tui_action_disable_stop",
+        "Disable and Stop",
+        "Kapat ve Durdur",
+    ),
     ("tui_action_mask", "Mask", "Maskele"),
-    ("tui_action_unmask", "Unmask", "Maske kaldır"),
+    ("tui_action_unmask", "Unmask", "Maskeyi Kaldır"),
     (
         "tui_prompt_enable",
         "Enable {} at boot?",
         "{} açılışta etkinleştirilsin mi?",
     ),
     (
+        "tui_prompt_enable_start",
+        "Enable {} at boot and start it now?",
+        "{} açılışta etkinleştirilsin ve şimdi başlatılsın mı?",
+    ),
+    (
         "tui_prompt_disable",
         "Disable {} at boot?",
         "{} açılışta kapatılsın mı?",
+    ),
+    (
+        "tui_prompt_disable_stop",
+        "Disable {} at boot and stop it now?",
+        "{} açılışta kapatılsın ve şimdi durdurulsun mu?",
     ),
     (
         "tui_prompt_start",
@@ -249,19 +298,19 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_prompt_unmask",
         "Unmask {}?",
-        "{} maskesi kaldırılsın mı?",
+        "{} için maske kaldırılsın mı?",
     ),
     (
         "tui_prompt_bulk",
         "Disable {} recommended service(s)?",
-        "{} önerilen hizmet kapatılsın mı?",
+        "Önerilen {} servis kapatılsın mı?",
     ),
     ("tui_prompt_confirm", "Confirm?", "Onayla?"),
     ("state", "State", "Durum"),
     ("delay", "Delay", "Gecikme"),
     ("komut", "Command", "Komut"),
-    ("tui_enabled", "enabled", "etkin"),
-    ("tui_disabled", "disabled", "kapalı"),
+    ("tui_enabled", "enabled", "Etkin"),
+    ("tui_disabled", "disabled", "Kapalı"),
     ("tui_file", "File", "Dosya"),
     (
         "tui_new_autostart",
@@ -278,24 +327,26 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "System Boot Profiles",
         "Sistem Başlangıç Profilleri",
     ),
-    (
-        "backup_noktalari",
-        "Restore Points",
-        "Geri Yükleme Noktaları",
-    ),
+    ("backup_noktalari", "Restore Points", "Geri Dönüş Noktaları"),
     ("tui_profile", "Profile", "Profil"),
     ("tui_enable_count", "Enable", "Etkinleştir"),
     ("tui_disable_count", "Disable", "Kapat"),
-    ("service_count", "services", "hizmet"),
+    ("service_count", "services", "servis"),
     (
         "tui_create_backup_hint",
         "No restore point yet. Press 'b' to create one.",
-        "Henüz geri yükleme noktası yok. Oluşturmak için 'b' tuşuna basın.",
+        "Henüz geri dönüş noktası yok. Oluşturmak için 'b' tuşuna basın.",
     ),
     ("tui_plan_enable", "enable", "etkinleştir"),
     ("tui_plan_start", "start", "başlat"),
     ("tui_plan_disable", "disable", "kapat"),
     ("tui_plan_stop", "stop", "durdur"),
+    (
+        "tui_plan_failed",
+        "{} failed: {} (completed: {})",
+        "{} başarısız: {} (tamamlanan: {})",
+    ),
+    ("tui_plan_none", "none", "yok"),
     (
         "user_custom_profilleri",
         "User Custom Profiles",
@@ -311,7 +362,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "Create New Custom Profile",
         "Yeni Özel Profil Oluştur",
     ),
-    ("service_kurali", "service rules", "hizmet kuralı"),
+    ("service_kurali", "service rules", "servis kuralı"),
     (
         "yeni_profile_name_girin",
         "Enter new profile name:",
@@ -326,12 +377,12 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "service_kurallari_lbl",
         "Service Rules:",
-        "Hizmet Kuralları:",
+        "Servis Kuralları:",
     ),
     (
         "service_kurallari_sub",
         "On = Enabled, Off = Disabled",
-        "Açık = Etkinleştirilir, Kapalı = Devre dışı bırakılır",
+        "İşaretli = Etkin, boş = Devre dışı",
     ),
     (
         "custom_profile_olusturuldu",
@@ -376,7 +427,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_too_small_hint",
         "Resize the terminal, or press q to quit",
-        "Uçbirimi büyüt ya da çıkmak için q'ya bas",
+        "Uçbirimi büyütün ya da çıkmak için q'ya basın",
     ),
     ("tui_running", "Running...", "Çalışıyor..."),
     (
@@ -386,6 +437,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     ("tui_done", "Done.", "Tamamlandı."),
     (
+        "tui_worker_failed",
+        "Background task failed unexpectedly",
+        "Arka plan görevi beklenmedik şekilde başarısız oldu",
+    ),
+    (
         "tui_nothing_to_optimize",
         "Nothing to optimize.",
         "Optimize edilecek bir şey yok.",
@@ -393,12 +449,12 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_report_copied",
         "Report written to {} and copied to the clipboard",
-        "Rapor şuraya yazıldı ve panoya kopyalandı: {}",
+        "Rapor {} konumuna yazıldı ve panoya kopyalandı",
     ),
     (
         "tui_report_failed",
-        "Could not write {}: {}",
-        "{} yazılamadı: {}",
+        "Could not write {}: {} (report copied to the clipboard)",
+        "{} yazılamadı: {} (rapor yine de panoya kopyalandı)",
     ),
     (
         "tui_profile_matches",
@@ -408,7 +464,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_backup_matches",
         "The system already matches this backup.",
-        "Sistem zaten bu yedekle uyumlu.",
+        "Sistem zaten bu geri dönüş noktasıyla uyumlu.",
     ),
     (
         "tui_autostart_updated",
@@ -420,9 +476,18 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "Autostart entry removed.",
         "Otomatik başlatma kaydı kaldırıldı.",
     ),
-    ("tui_backup_deleted", "Backup deleted.", "Yedek silindi."),
+    (
+        "tui_backup_deleted",
+        "Backup deleted.",
+        "Geri dönüş noktası silindi.",
+    ),
     ("tui_created", "Created {}", "Oluşturuldu: {}"),
     ("tui_saved_backup", "Saved {}", "Kaydedildi: {}"),
+    (
+        "restore_point_name",
+        "Restore Point ({})",
+        "Geri Dönüş Noktası ({})",
+    ),
     (
         "tui_name_required",
         "A name is required.",
@@ -488,7 +553,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_bar_analysis",
         "o: optimize    w: report",
-        "o: en iyile    w: rapor yaz",
+        "o: optimize et    w: rapor yaz",
     ),
     (
         "tui_bar_services",
@@ -503,12 +568,12 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_bar_profiles",
         "Enter: apply    n: new    x: delete    b: restore point",
-        "Enter: uygula    n: yeni    x: sil    b: geri yükleme noktası",
+        "Enter: uygula    n: yeni    x: sil    b: geri dönüş noktası",
     ),
     (
         "tui_bar_backups",
         "d: restore    x: delete    b: restore point",
-        "d: geri yükle    x: sil    b: nokta oluştur",
+        "d: geri yükle    x: sil    b: geri dönüş noktası oluştur",
     ),
     (
         "tui_bar_global",
@@ -554,8 +619,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_help_search",
-        "  /                search name and description",
-        "  /                ad ve açıklamada ara",
+        "  /                search name and description (Up/Down: move)",
+        "  /                ad ve açıklamada ara (Yukarı/Aşağı: gez)",
     ),
     (
         "tui_help_filters",
@@ -564,8 +629,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_help_actions",
-        "  Enter or a       action menu (enable, disable, start, stop, mask)",
-        "  Enter veya a     işlem menüsü (etkinleştir, kapat, başlat, durdur, maskele)",
+        "  Enter or a       action menu (boot enable/disable, start/stop now, mask)",
+        "  Enter veya a     işlem menüsü (açılışta etkinleştir/kapat, şimdi başlat/durdur, maskele)",
     ),
     (
         "tui_help_log",
@@ -581,7 +646,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_help_optimize",
         "  o                disable every recommended service",
-        "  o                önerilen tüm hizmetleri kapat",
+        "  o                önerilen tüm servisleri kapat",
     ),
     (
         "tui_help_report",
@@ -620,16 +685,16 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "  x                delete the selected custom profile",
         "  x                seçili özel profili sil",
     ),
-    ("tui_help_backups", "Backups", "Yedekler"),
+    ("tui_help_backups", "Backups", "Geri Dönüş"),
     (
         "tui_help_backup",
         "  b                create a restore point",
-        "  b                geri yükleme noktası oluştur",
+        "  b                geri dönüş noktası oluştur",
     ),
     (
         "tui_help_restore",
         "  d / x            restore / delete the selected backup",
-        "  d / x            seçili yedeği geri yükle / sil",
+        "  d / x            seçili geri dönüş noktasını geri yükle / sil",
     ),
     (
         "tui_help_reload",
@@ -637,10 +702,10 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "  r                sistem verisini yenile",
     ),
     ("tui_name", "Name", "Ad"),
-    ("tui_backup", "Backup", "Yedek"),
-    ("tui_services", "Services", "Hizmetler"),
+    ("tui_backup", "Backup", "Geri Dönüş Noktası"),
+    ("tui_services", "Services", "Servisler"),
     ("tui_profile_label", "Profile: {}", "Profil: {}"),
-    ("tui_saved", "Saved: {}", "Kayıt: {}"),
+    ("tui_saved", "Saved: {}", "Kaydedildi: {}"),
     (
         "tui_no_profile_selected",
         "No profile selected.",
@@ -664,7 +729,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_delete_backup_prompt",
         "Delete backup \"{}\"?",
-        "\"{}\" yedeği silinsin mi?",
+        "\"{}\" geri dönüş noktası silinsin mi?",
     ),
     (
         "tui_delete_profile_prompt",
@@ -679,7 +744,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_restore_backup_prompt",
         "Restore this backup? ({})",
-        "Bu yedek noktasına dönülsün mü? ({})",
+        "Bu geri dönüş noktasına dönülsün mü? ({})",
     ),
     ("tui_help_title", "Help", "Yardım"),
     ("tui_authentication", "Authentication", "Kimlik Doğrulama"),
@@ -703,10 +768,16 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "tui_disabled_count",
         "Disabled {} service(s).",
-        "{} hizmet kapatıldı.",
+        "{} servis kapatıldı.",
     ),
     ("err_run", "could not run {}: {}", "{} çalıştırılamadı: {}"),
     ("err_exit", "{} exited with an error", "{} hata verdi"),
+    ("err_timeout", "{} timed out", "{} zaman aşımına uğradı"),
+    (
+        "err_exit_detail",
+        "{} exited with an error: {}",
+        "{} hata verdi: {}",
+    ),
     (
         "err_parse",
         "could not read the output of {}",
@@ -717,6 +788,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "err_create_dir",
         "could not create {}: {}",
         "{} oluşturulamadı: {}",
+    ),
+    (
+        "err_no_config_dir",
+        "could not find the configuration directory",
+        "yapılandırma dizini bulunamadı",
     ),
     (
         "err_write_path",
@@ -736,7 +812,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     (
         "err_encode_backup",
         "could not encode the backup: {}",
-        "yedek kodlanamadı: {}",
+        "geri dönüş noktası kodlanamadı: {}",
     ),
     (
         "err_sudo",
@@ -789,6 +865,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "cups_browsed_desc",
         "Network Printer Discoverer",
         "Ağ Yazıcısı Bulucu",
+    ),
+    (
+        "nm_wait_online_desc",
+        "Wait for Network Online",
+        "Ağ Bağlantısını Bekleme",
     ),
     (
         "mysql_desc",
@@ -850,6 +931,41 @@ mod tests {
         assert_eq!(Lang::ALL, [Lang::En, Lang::Tr]);
         assert_eq!(Lang::Tr.code(), "tr");
         assert_eq!(Lang::Tr.native_name(), "Türkçe");
+    }
+
+    #[test]
+    fn turkish_prompt_puts_the_number_first_and_uses_servis() {
+        let prompt = fill(translation(Lang::Tr, "tui_prompt_bulk"), &["2"]);
+        assert_eq!(prompt, "Önerilen 2 servis kapatılsın mı?");
+    }
+
+    fn turkish_lowercase(text: &str) -> String {
+        let mut lower = String::with_capacity(text.len());
+        for character in text.chars() {
+            match character {
+                'İ' => lower.push('i'),
+                'I' => lower.push('ı'),
+                other => lower.extend(other.to_lowercase()),
+            }
+        }
+        lower
+    }
+
+    fn has_standalone_bas(text: &str) -> bool {
+        text.split(|character: char| !character.is_alphabetic())
+            .any(|word| turkish_lowercase(word) == "bas")
+    }
+
+    #[test]
+    fn turkish_ui_uses_consistent_terms_and_basin() {
+        for (key, _, tr) in TRANSLATIONS {
+            let lower = turkish_lowercase(tr);
+            assert!(!lower.contains("hizmet"), "{key}: {tr}");
+            assert!(!lower.contains("yedek"), "{key}: {tr}");
+            assert!(!lower.contains("geri yükleme"), "{key}: {tr}");
+            assert!(!lower.contains("en iyile"), "{key}: {tr}");
+            assert!(!has_standalone_bas(tr), "{key}: {tr} does not use basın");
+        }
     }
 
     #[test]

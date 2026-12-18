@@ -3,12 +3,16 @@
 use std::collections::HashMap;
 use std::fs;
 use std::process::Command;
+use std::time::Duration;
 
 use crate::autostart::{self, AutostartEntry};
 use crate::backups::{self, Backup};
 use crate::custom_profiles::{self, CustomProfile};
 use crate::i18n;
 use crate::privilege;
+use crate::process;
+
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub struct SystemData {
     pub info: SystemInfo,
@@ -33,17 +37,33 @@ pub fn load() -> SystemData {
 }
 
 fn run(program: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new(program)
-        .args(args)
-        .env("LC_ALL", "C")
-        .output()
-        .map_err(|err| i18n::fill(i18n::t("err_run"), &[program, &err.to_string()]))?;
+    let mut command = Command::new(program);
+    command.args(args).env("LC_ALL", "C");
+    let output = process::output(command, None, COMMAND_TIMEOUT)
+        .map_err(|err| command_error(program, err))?;
 
     if !output.status.success() {
-        return Err(i18n::fill(i18n::t("err_exit"), &[program]));
+        return Err(exit_error(
+            program,
+            &String::from_utf8_lossy(&output.stderr),
+        ));
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn command_error(program: &str, err: process::Error) -> String {
+    match err {
+        process::Error::TimedOut => i18n::fill(i18n::t("err_timeout"), &[program]),
+        process::Error::Io(err) => i18n::fill(i18n::t("err_run"), &[program, &err.to_string()]),
+    }
+}
+
+fn exit_error(program: &str, stderr: &str) -> String {
+    match stderr.lines().map(str::trim).find(|line| !line.is_empty()) {
+        Some(detail) => i18n::fill(i18n::t("err_exit_detail"), &[program, detail]),
+        None => i18n::fill(i18n::t("err_exit"), &[program]),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,27 +270,40 @@ fn merge_services(units: &str, mut file_states: HashMap<String, String>) -> Vec<
     services
 }
 
-pub fn journal_is_empty(output: &str) -> bool {
-    let trimmed = output.trim();
-    trimmed.is_empty() || trimmed.to_lowercase().contains("-- no entries --")
+pub fn journal(unit: &str, lines: usize) -> Result<String, String> {
+    let count = lines.to_string();
+    let mut command = Command::new("journalctl");
+    command
+        .args(["-u", unit, "--no-pager", "-n", count.as_str()])
+        .env("LC_ALL", "C");
+    let output = process::output(command, None, COMMAND_TIMEOUT)
+        .map_err(|err| command_error("journalctl", err))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let lower = stderr.to_lowercase();
+
+    // Without journal read access journalctl can still exit 0 while only
+    // writing this hint to stderr; ask for the password in that case too.
+    if !output.status.success()
+        || lower.contains("no journal files were opened")
+        || lower.contains("insufficient permissions")
+    {
+        let message = stderr.trim();
+        if !message.is_empty() {
+            return Err(message.to_string());
+        }
+        return Err(i18n::fill(i18n::t("err_exit"), &["journalctl"]));
+    }
+
+    Ok(stdout)
 }
 
-pub fn journal(unit: &str, lines: usize, password: Option<&str>) -> String {
+pub fn journal_privileged(unit: &str, lines: usize, password: &str) -> Result<String, String> {
     let count = lines.to_string();
-    let args = ["-u", unit, "--no-pager", "-n", count.as_str()];
-
-    let unprivileged = run("journalctl", &args);
-    match unprivileged {
-        Ok(output) if !journal_is_empty(&output) => output,
-        other => match password {
-            Some(password) => privilege::run(
-                &["journalctl", "-u", unit, "--no-pager", "-n", count.as_str()],
-                password,
-            )
-            .unwrap_or_else(|err| err),
-            None => other.unwrap_or_else(|err| err),
-        },
-    }
+    privilege::run(
+        &["journalctl", "-u", unit, "--no-pager", "-n", count.as_str()],
+        password,
+    )
 }
 
 pub fn dependencies(unit: &str, reverse: bool) -> Result<String, String> {
@@ -496,12 +529,15 @@ mod tests {
     }
 
     #[test]
-    fn detects_empty_journal_output() {
-        assert!(journal_is_empty(""));
-        assert!(journal_is_empty("  -- No entries --  "));
-        assert!(!journal_is_empty(
-            "Oct 16 host systemd[1]: Started foo.service"
-        ));
+    fn exit_errors_include_the_first_stderr_line() {
+        assert_eq!(
+            exit_error("systemctl", "\n  Failed to connect to bus\nsecond line\n"),
+            "systemctl exited with an error: Failed to connect to bus"
+        );
+        assert_eq!(
+            exit_error("systemctl", "  \n"),
+            "systemctl exited with an error"
+        );
     }
 
     #[test]

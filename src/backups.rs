@@ -4,10 +4,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config;
 use crate::i18n;
+use crate::process;
+
+const DATE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub struct Backup {
@@ -24,13 +29,14 @@ struct BackupFile {
     services: BTreeMap<String, String>,
 }
 
-pub fn dir() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".config/linux-boot-analyzer-tui/backups")
+fn dir() -> Option<PathBuf> {
+    config::app_dir().map(|dir| dir.join("backups"))
 }
 
 pub fn list() -> Result<Vec<Backup>, String> {
-    let dir = dir();
+    let Some(dir) = dir() else {
+        return Ok(Vec::new());
+    };
     let listing = match fs::read_dir(&dir) {
         Ok(listing) => listing,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -70,7 +76,7 @@ pub fn list() -> Result<Vec<Backup>, String> {
 }
 
 pub fn create(services: BTreeMap<String, String>) -> Result<Backup, String> {
-    let dir = dir();
+    let dir = dir().ok_or_else(|| i18n::t("err_no_config_dir").to_string())?;
     fs::create_dir_all(&dir).map_err(|err| {
         i18n::fill(
             i18n::t("err_create_dir"),
@@ -79,7 +85,7 @@ pub fn create(services: BTreeMap<String, String>) -> Result<Backup, String> {
     })?;
 
     let (timestamp, pretty) = now();
-    let name = format!("Restore point {pretty}");
+    let name = i18n::fill(i18n::t("restore_point_name"), &[&pretty]);
     let path = dir.join(format!("backup_{timestamp}.json"));
 
     let file = BackupFile {
@@ -116,7 +122,9 @@ pub fn remove(path: &Path) -> Result<(), String> {
 fn now() -> (String, String) {
     const FORMAT: &str = "+%Y-%m-%d_%H-%M-%S|%d.%m.%Y %H:%M:%S";
 
-    if let Ok(output) = Command::new("date").arg(FORMAT).output()
+    let mut command = Command::new("date");
+    command.arg(FORMAT);
+    if let Ok(output) = process::output(command, None, DATE_TIMEOUT)
         && output.status.success()
     {
         let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -158,6 +166,12 @@ mod tests {
             parsed.services.get("sshd.service").map(String::as_str),
             Some("enabled")
         );
+    }
+
+    #[test]
+    fn restore_point_name_uses_the_translated_template() {
+        let name = i18n::fill(i18n::t("restore_point_name"), &["19.12.2026 10:00:00"]);
+        assert_eq!(name, "Restore Point (19.12.2026 10:00:00)");
     }
 
     #[test]

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::config;
 use crate::i18n;
 
 pub const CANDIDATES: [(&str, &str); 9] = [
@@ -41,17 +42,20 @@ struct ProfileFile {
     services: BTreeMap<String, String>,
 }
 
-pub fn dir() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".config/linux-boot-analyzer-tui/profiles")
+fn dir() -> Option<PathBuf> {
+    config::app_dir().map(|dir| dir.join("profiles"))
 }
 
 pub fn list() -> Result<Vec<CustomProfile>, String> {
-    list_in(&dir())
+    let Some(dir) = dir() else {
+        return Ok(Vec::new());
+    };
+    list_in(&dir)
 }
 
 pub fn save(name: &str, services: &BTreeMap<String, String>) -> Result<PathBuf, String> {
-    save_in(&dir(), name, services)
+    let dir = dir().ok_or_else(|| i18n::t("err_no_config_dir").to_string())?;
+    save_in(&dir, name, services)
 }
 
 pub fn remove(path: &Path) -> Result<(), String> {

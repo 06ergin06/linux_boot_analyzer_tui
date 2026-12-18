@@ -83,14 +83,33 @@ pub struct InfoPane {
 
 enum Pending {
     Action(Action, String),
-    Bulk(Vec<String>),
-    RemoveAutostart { name: String, path: PathBuf },
-    AddAutostart { name: String, command: String },
-    ApplyProfile(profiles::Plan),
+    Bulk {
+        plan: profiles::Plan,
+        states: BTreeMap<String, String>,
+    },
+    RemoveAutostart {
+        name: String,
+        path: PathBuf,
+    },
+    AddAutostart {
+        name: String,
+        command: String,
+    },
+    ApplyProfile {
+        plan: profiles::Plan,
+        states: BTreeMap<String, String>,
+    },
     RestoreBackup(profiles::Plan),
-    RemoveBackup { name: String, path: PathBuf },
-    RemoveCustomProfile { name: String, path: PathBuf },
+    RemoveBackup {
+        name: String,
+        path: PathBuf,
+    },
+    RemoveCustomProfile {
+        name: String,
+        path: PathBuf,
+    },
     CreateBackup(BTreeMap<String, String>),
+    Journal(String),
 }
 
 impl Pending {
@@ -98,9 +117,10 @@ impl Pending {
         matches!(
             self,
             Pending::Action(..)
-                | Pending::Bulk(..)
-                | Pending::ApplyProfile(..)
+                | Pending::Bulk { .. }
+                | Pending::ApplyProfile { .. }
                 | Pending::RestoreBackup(..)
+                | Pending::Journal(..)
         )
     }
 }
@@ -108,6 +128,7 @@ impl Pending {
 enum CommandOutcome {
     Message(Result<String, String>),
     Info { title: String, lines: Vec<String> },
+    JournalNeedsPassword(String),
 }
 
 pub struct App {
@@ -170,7 +191,7 @@ impl App {
             analysis_scroll: 0,
             loading: true,
             status_filter: StatusFilter::All,
-            service_type_filter: ServiceTypeFilter::Suggestion,
+            service_type_filter: ServiceTypeFilter::All,
             sort: SortBy::BootTime,
             query: String::new(),
             searching: false,
@@ -197,8 +218,18 @@ impl App {
     pub fn poll_data(&mut self, receiver: &Receiver<SystemData>) {
         match receiver.try_recv() {
             Ok(data) => {
+                let previous = self.selected_service().map(|service| service.name.clone());
                 self.data = Some(data);
                 self.loading = false;
+                let count = self.visible_services().len();
+                let fallback = self.selected.min(count.saturating_sub(1));
+                self.selected = previous
+                    .and_then(|name| {
+                        self.visible_services()
+                            .iter()
+                            .position(|service| service.name == name)
+                    })
+                    .unwrap_or(fallback);
             }
             Err(TryRecvError::Disconnected) => self.loading = false,
             Err(TryRecvError::Empty) => {}
@@ -244,6 +275,7 @@ impl App {
                     self.password = None;
                 }
                 self.notify(error, Level::Error);
+                self.reload_requested = true;
             }
             Ok(CommandOutcome::Info { title, lines }) => {
                 self.running = false;
@@ -252,6 +284,12 @@ impl App {
                     lines,
                     scroll: 0,
                 });
+            }
+            Ok(CommandOutcome::JournalNeedsPassword(unit)) => {
+                self.running = false;
+                self.pending = Some(Pending::Journal(unit));
+                self.password_input.clear();
+                self.overlay = Overlay::Password;
             }
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
         }
@@ -314,6 +352,12 @@ impl App {
 
     pub fn selected_service(&self) -> Option<&Service> {
         self.visible_services().get(self.selected).copied()
+    }
+
+    pub fn available_actions(&self) -> Vec<Action> {
+        self.selected_service()
+            .map(available_actions_for)
+            .unwrap_or_default()
     }
 
     pub fn view_total(&self) -> usize {
@@ -438,13 +482,14 @@ impl App {
             Some(Pending::Action(action, unit)) => {
                 i18n::fill(i18n::t(action.prompt_key()), &[unit])
             }
-            Some(Pending::Bulk(units)) => {
-                i18n::fill(i18n::t("tui_prompt_bulk"), &[&units.len().to_string()])
-            }
+            Some(Pending::Bulk { plan, .. }) => i18n::fill(
+                i18n::t("tui_prompt_bulk"),
+                &[&plan.disable.len().to_string()],
+            ),
             Some(Pending::RemoveAutostart { name, .. }) => {
                 i18n::fill(i18n::t("tui_remove_autostart"), &[name])
             }
-            Some(Pending::ApplyProfile(plan)) => {
+            Some(Pending::ApplyProfile { plan, .. }) => {
                 i18n::fill(i18n::t("tui_apply_profile_prompt"), &[&plan.summary()])
             }
             Some(Pending::RestoreBackup(plan)) => {
@@ -456,9 +501,10 @@ impl App {
             Some(Pending::RemoveCustomProfile { name, .. }) => {
                 i18n::fill(i18n::t("tui_delete_profile_prompt"), &[name])
             }
-            Some(Pending::AddAutostart { .. }) | Some(Pending::CreateBackup(..)) | None => {
-                i18n::t("tui_prompt_confirm").to_string()
-            }
+            Some(Pending::AddAutostart { .. })
+            | Some(Pending::CreateBackup(..))
+            | Some(Pending::Journal(_))
+            | None => i18n::t("tui_prompt_confirm").to_string(),
         }
     }
 
@@ -608,18 +654,20 @@ impl App {
         if self.tab != Tab::Analysis {
             return;
         }
+        self.write_report(&report_path());
+    }
 
-        let path = report_path();
+    fn write_report(&mut self, path: &str) {
         let report = self.report();
-        let written = std::fs::write(&path, &report);
+        let written = std::fs::write(path, &report);
+        self.clipboard = Some(report);
         match written {
             Ok(()) => {
-                self.clipboard = Some(report);
-                let text = i18n::fill(i18n::t("tui_report_copied"), &[&path]);
+                let text = i18n::fill(i18n::t("tui_report_copied"), &[path]);
                 self.notify(text, Level::Success);
             }
             Err(err) => {
-                let text = i18n::fill(i18n::t("tui_report_failed"), &[&path, &err.to_string()]);
+                let text = i18n::fill(i18n::t("tui_report_failed"), &[path, &err.to_string()]);
                 self.notify(text, Level::Error);
             }
         }
@@ -674,14 +722,20 @@ impl App {
                 KeyCode::Esc => {
                     self.searching = false;
                     self.query.clear();
+                    self.reset_selection();
                 }
+                KeyCode::Up => self.move_up(),
+                KeyCode::Down => self.move_down(),
                 KeyCode::Backspace => {
                     self.query.pop();
+                    self.reset_selection();
                 }
-                KeyCode::Char(character) => self.query.push(character),
+                KeyCode::Char(character) => {
+                    self.query.push(character);
+                    self.reset_selection();
+                }
                 _ => {}
             }
-            self.reset_selection();
             return;
         }
 
@@ -769,12 +823,14 @@ impl App {
         }
         self.running = true;
         self.clear_message();
-        thread::spawn(move || {
-            let text = system::journal(&unit, 200, password.as_deref());
-            let _ = sender.send(CommandOutcome::Info {
-                title: i18n::fill(i18n::t("tui_title_log"), &[&unit]),
-                lines: text.lines().map(str::to_string).collect(),
-            });
+        spawn_command_worker(sender, move || match system::journal(&unit, 200) {
+            Ok(text) => journal_outcome(&unit, Ok(text)),
+            Err(_) => match password {
+                Some(password) => {
+                    journal_outcome(&unit, system::journal_privileged(&unit, 200, &password))
+                }
+                None => CommandOutcome::JournalNeedsPassword(unit),
+            },
         });
     }
 
@@ -792,7 +848,7 @@ impl App {
         }
         self.running = true;
         self.clear_message();
-        thread::spawn(move || {
+        spawn_command_worker(sender, move || {
             let text = system::dependencies(&unit, reverse).unwrap_or_else(|err| err);
             let key = if reverse {
                 "tui_title_reverse_dependencies"
@@ -800,22 +856,25 @@ impl App {
                 "tui_title_dependencies"
             };
             let title = i18n::fill(i18n::t(key), &[&unit]);
-            let _ = sender.send(CommandOutcome::Info {
+            CommandOutcome::Info {
                 title,
                 lines: text.lines().map(str::to_string).collect(),
-            });
+            }
         });
     }
 
     fn handle_menu_key(&mut self, key: KeyEvent) {
+        let actions = self.available_actions();
         match key.code {
             KeyCode::Esc => self.overlay = Overlay::None,
             KeyCode::Down | KeyCode::Char('j') => {
-                self.menu_index = (self.menu_index + 1).min(Action::ALL.len() - 1);
+                if !actions.is_empty() {
+                    self.menu_index = (self.menu_index + 1).min(actions.len() - 1);
+                }
             }
             KeyCode::Up | KeyCode::Char('k') => self.menu_index = self.menu_index.saturating_sub(1),
             KeyCode::Enter => {
-                if let Some(action) = Action::ALL.get(self.menu_index).copied() {
+                if let Some(action) = actions.get(self.menu_index).copied() {
                     self.choose_action(action);
                 }
             }
@@ -869,6 +928,9 @@ impl App {
     }
 
     fn choose_action(&mut self, action: Action) {
+        if !self.available_actions().contains(&action) {
+            return;
+        }
         let Some(unit) = self.selected_service().map(|service| service.name.clone()) else {
             return;
         };
@@ -889,7 +951,9 @@ impl App {
             self.notify(i18n::t("tui_nothing_to_optimize").to_string(), Level::Info);
             return;
         }
-        self.pending = Some(Pending::Bulk(units));
+        let plan = self.build_plan(&[], &units);
+        let states = self.backup_states();
+        self.pending = Some(Pending::Bulk { plan, states });
         self.overlay = Overlay::Confirm;
     }
 
@@ -919,28 +983,7 @@ impl App {
         let sender = self.command_tx.clone();
         self.running = true;
         self.clear_message();
-        thread::spawn(move || {
-            let result = match pending {
-                Pending::Action(action, unit) => privilege::systemctl(action, &unit, &password),
-                Pending::Bulk(units) => privilege::disable_all(&units, &password),
-                Pending::RemoveAutostart { path, .. } => {
-                    autostart::remove(&path).map(|()| i18n::t("tui_autostart_removed").to_string())
-                }
-                Pending::AddAutostart { name, command } => autostart::add(&name, &command)
-                    .map(|path| i18n::fill(i18n::t("tui_created"), &[&path.display().to_string()])),
-                Pending::ApplyProfile(plan) | Pending::RestoreBackup(plan) => {
-                    run_plan(&plan, &password)
-                }
-                Pending::RemoveBackup { path, .. } => {
-                    backups::remove(&path).map(|()| i18n::t("tui_backup_deleted").to_string())
-                }
-                Pending::RemoveCustomProfile { path, .. } => custom_profiles::remove(&path)
-                    .map(|()| i18n::t("custom_profile_deleted").to_string()),
-                Pending::CreateBackup(states) => backups::create(states)
-                    .map(|backup| i18n::fill(i18n::t("tui_saved_backup"), &[&backup.name])),
-            };
-            let _ = sender.send(CommandOutcome::Message(result));
-        });
+        spawn_command_worker(sender, move || execute_pending(pending, &password));
     }
 
     fn perform(&mut self, pending: Pending) {
@@ -1130,20 +1173,22 @@ impl App {
         }
     }
 
-    fn begin_create_backup(&mut self) {
-        if self.tab != Tab::Profiles && self.tab != Tab::Backups {
-            return;
-        }
-        let states = self
-            .services()
+    fn backup_states(&self) -> BTreeMap<String, String> {
+        self.services()
             .map(|services| {
                 services
                     .iter()
                     .map(|service| (service.name.clone(), service.enabled.clone()))
                     .collect()
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
 
+    fn begin_create_backup(&mut self) {
+        if self.tab != Tab::Profiles && self.tab != Tab::Backups {
+            return;
+        }
+        let states = self.backup_states();
         self.perform(Pending::CreateBackup(states));
     }
 
@@ -1164,8 +1209,8 @@ impl App {
             self.notify(i18n::t("tui_profile_matches").to_string(), Level::Info);
             return;
         }
-
-        self.pending = Some(Pending::ApplyProfile(plan));
+        let states = self.backup_states();
+        self.pending = Some(Pending::ApplyProfile { plan, states });
         self.overlay = Overlay::Confirm;
     }
 
@@ -1458,12 +1503,98 @@ impl Default for App {
     }
 }
 
+fn spawn_command_worker(
+    sender: Sender<CommandOutcome>,
+    work: impl FnOnce() -> CommandOutcome + Send + 'static,
+) {
+    // A worker that panics must still clear the app's running flag: report an
+    // error through the same channel instead of leaving every action blocked.
+    thread::spawn(move || {
+        let outcome =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| {
+                CommandOutcome::Message(Err(i18n::t("tui_worker_failed").to_string()))
+            });
+        let _ = sender.send(outcome);
+    });
+}
+
+fn journal_outcome(unit: &str, result: Result<String, String>) -> CommandOutcome {
+    match result {
+        Ok(text) => CommandOutcome::Info {
+            title: i18n::fill(i18n::t("tui_title_log"), &[unit]),
+            lines: text.lines().map(str::to_string).collect(),
+        },
+        Err(error) => CommandOutcome::Message(Err(error)),
+    }
+}
+
+fn execute_pending(pending: Pending, password: &str) -> CommandOutcome {
+    match pending {
+        Pending::Action(action, unit) => {
+            CommandOutcome::Message(privilege::systemctl(action, &unit, password))
+        }
+        Pending::Bulk { plan, states } | Pending::ApplyProfile { plan, states } => {
+            CommandOutcome::Message(backups::create(states).and_then(|_| run_plan(&plan, password)))
+        }
+        Pending::RemoveAutostart { path, .. } => CommandOutcome::Message(
+            autostart::remove(&path).map(|()| i18n::t("tui_autostart_removed").to_string()),
+        ),
+        Pending::AddAutostart { name, command } => CommandOutcome::Message(
+            autostart::add(&name, &command)
+                .map(|path| i18n::fill(i18n::t("tui_created"), &[&path.display().to_string()])),
+        ),
+        Pending::RestoreBackup(plan) => CommandOutcome::Message(run_plan(&plan, password)),
+        Pending::RemoveBackup { path, .. } => CommandOutcome::Message(
+            backups::remove(&path).map(|()| i18n::t("tui_backup_deleted").to_string()),
+        ),
+        Pending::RemoveCustomProfile { path, .. } => CommandOutcome::Message(
+            custom_profiles::remove(&path).map(|()| i18n::t("custom_profile_deleted").to_string()),
+        ),
+        Pending::CreateBackup(states) => CommandOutcome::Message(
+            backups::create(states)
+                .map(|backup| i18n::fill(i18n::t("tui_saved_backup"), &[&backup.name])),
+        ),
+        Pending::Journal(unit) => {
+            journal_outcome(&unit, system::journal_privileged(&unit, 200, password))
+        }
+    }
+}
+
 fn ctrl_c(key: KeyEvent) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')
 }
 
 fn labelled(label: &str, value: &str) -> String {
-    format!("  {label:<10}{value}")
+    format!("  {label:<16} {value}")
+}
+
+fn available_actions_for(service: &Service) -> Vec<Action> {
+    let enabled = service.enabled.as_str();
+    let masked = service.sub == "masked" || enabled == "masked";
+    let locked = matches!(enabled, "static" | "indirect" | "masked" | "generated");
+    let transitioning = matches!(service.active.as_str(), "activating" | "deactivating");
+
+    Action::ALL
+        .into_iter()
+        .filter(|action| match action {
+            Action::Enable => !locked && !profiles::is_enabled(enabled),
+            Action::Disable => !locked && profiles::is_enabled(enabled),
+            Action::EnableAndStart => {
+                !locked
+                    && !masked
+                    && !transitioning
+                    && !profiles::is_enabled(enabled)
+                    && service.active != "active"
+            }
+            Action::Start => !masked && !transitioning && service.active != "active",
+            Action::Stop => !masked && !transitioning && service.active == "active",
+            Action::DisableAndStop => {
+                !locked && profiles::is_enabled(enabled) && service.active == "active"
+            }
+            Action::Mask => !masked,
+            Action::Unmask => masked,
+        })
+        .collect()
 }
 
 fn report_path() -> String {
@@ -1479,19 +1610,41 @@ fn parse_delay(input: &str) -> Option<u32> {
 }
 
 fn run_plan(plan: &profiles::Plan, password: &str) -> Result<String, String> {
-    let steps: [(&str, &[String]); 4] = [
-        ("enable", &plan.enable),
-        ("start", &plan.start),
-        ("disable", &plan.disable),
-        ("stop", &plan.stop),
-    ];
+    run_plan_with(plan, password, privilege::systemctl_many)
+}
 
-    for (verb, units) in steps {
+fn run_plan_with(
+    plan: &profiles::Plan,
+    password: &str,
+    mut run: impl FnMut(&str, &[&str], &str) -> Result<String, String>,
+) -> Result<String, String> {
+    let steps: [(&str, &str, &[String]); 4] = [
+        ("enable", "tui_plan_enable", &plan.enable),
+        ("start", "tui_plan_start", &plan.start),
+        ("disable", "tui_plan_disable", &plan.disable),
+        ("stop", "tui_plan_stop", &plan.stop),
+    ];
+    let mut completed: Vec<&str> = Vec::new();
+
+    for (verb, label_key, units) in steps {
         if units.is_empty() {
             continue;
         }
         let names: Vec<&str> = units.iter().map(String::as_str).collect();
-        privilege::systemctl_many(verb, &names, password)?;
+        match run(verb, &names, password) {
+            Ok(_) => completed.push(i18n::t(label_key)),
+            Err(error) => {
+                let done = if completed.is_empty() {
+                    i18n::t("tui_plan_none").to_string()
+                } else {
+                    completed.join(", ")
+                };
+                return Err(i18n::fill(
+                    i18n::t("tui_plan_failed"),
+                    &[i18n::t(label_key), &error, &done],
+                ));
+            }
+        }
     }
 
     Ok(i18n::t("tui_done").to_string())

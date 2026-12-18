@@ -99,12 +99,163 @@ fn loading_state_is_shown_before_data_arrives() {
 }
 
 #[test]
+fn service_state_labels_fit_the_enabled_column() {
+    for state in [
+        "enabled",
+        "disabled",
+        "static",
+        "indirect",
+        "generated",
+        "masked",
+        "failed",
+    ] {
+        let label = state_label(state);
+        assert!(
+            label.chars().count() <= 10,
+            "state label {label:?} for {state} is wider than the Enabled column"
+        );
+    }
+}
+
+#[test]
+fn unknown_state_values_are_left_alone() {
+    assert_eq!(state_label("something-new"), "something-new");
+}
+
+#[test]
+fn turkish_state_labels_fit_the_state_columns() {
+    for state in [
+        "active",
+        "inactive",
+        "failed",
+        "masked",
+        "enabled",
+        "enabled-runtime",
+        "disabled",
+        "static",
+        "indirect",
+        "generated",
+        "running",
+        "exited",
+        "dead",
+        "plugged",
+        "mounted",
+        "linked",
+        "waiting",
+        "listening",
+        "activating",
+        "deactivating",
+        "reloading",
+        "auto-restart",
+        "unknown",
+        "alias",
+        "transient",
+        "bad",
+        "start",
+        "stop",
+        "mounting",
+        "unmounting",
+        "maintenance",
+    ] {
+        let key = state_key(state).unwrap_or_else(|| panic!("no key for state {state}"));
+        let label = i18n::translation(Lang::Tr, key);
+        assert!(
+            label.chars().count() <= 10,
+            "Turkish state label {label:?} for {state} is wider than 10 columns"
+        );
+    }
+}
+
+#[test]
+fn turkish_table_headers_fit_their_columns() {
+    let delay = i18n::translation(Lang::Tr, "delay");
+    assert!(
+        delay.chars().count() <= AUTOSTART_DELAY_WIDTH as usize,
+        "Gecikme does not fit in {AUTOSTART_DELAY_WIDTH} columns"
+    );
+
+    let enable = i18n::translation(Lang::Tr, "tui_enable_count");
+    assert!(
+        enable.chars().count() <= PROFILE_COUNT_WIDTH as usize,
+        "Etkinleştir does not fit in {PROFILE_COUNT_WIDTH} columns"
+    );
+
+    let disable = i18n::translation(Lang::Tr, "tui_disable_count");
+    assert!(
+        disable.chars().count() <= PROFILE_DISABLE_WIDTH as usize,
+        "Kapat does not fit in {PROFILE_DISABLE_WIDTH} columns"
+    );
+}
+
+#[test]
+fn turkish_filter_bar_fits_the_minimum_width() {
+    let tr = |key| i18n::translation(Lang::Tr, key);
+    let statuses = [
+        "filter_all",
+        "filter_active",
+        "filter_inactive",
+        "filter_disabled",
+        "filter_masked",
+    ];
+    let types = [
+        "type_all",
+        "type_suggestion",
+        "type_critical",
+        "type_required",
+    ];
+    let sorts = ["tui_sort_name", "tui_sort_time"];
+    let mut widest = 0;
+
+    for status in statuses {
+        for kind in types {
+            for sort in sorts {
+                let line = format!(
+                    "f: {}={}   t: {}={}   s: {}={}   / {}",
+                    tr("tui_status"),
+                    tr(status),
+                    tr("tui_type_filter"),
+                    tr(kind),
+                    tr("tui_sort"),
+                    tr(sort),
+                    tr("tui_search"),
+                );
+                widest = widest.max(line.chars().count());
+            }
+        }
+    }
+
+    assert!(
+        widest <= MIN_WIDTH as usize,
+        "widest Turkish filter line is {widest} columns, terminal minimum is {MIN_WIDTH}"
+    );
+}
+
+#[test]
 fn action_menu_overlay_lists_the_available_actions() {
     let mut app = loaded_app(Tab::Services);
     app.overlay = Overlay::Menu;
     let text = render_to_string(&app, 100, 24);
-    assert!(text.contains("Enable"));
-    assert!(text.contains("Unmask"));
+    assert!(text.contains("Disable"));
+    assert!(text.contains("Stop"));
+    assert!(text.contains("Disable and Stop"));
+    assert!(text.contains("Mask"));
+    assert!(!text.contains("Unmask"));
+}
+
+#[test]
+fn static_unit_menu_offers_mask_not_disable() {
+    let mut app = loaded_app(Tab::Services);
+    if let Some(data) = app.data.as_mut()
+        && let Ok(services) = &mut data.services
+    {
+        services[0].enabled = "static".to_string();
+    }
+    app.overlay = Overlay::Menu;
+    let text = render_to_string(&app, 100, 24);
+    assert!(text.contains("Mask"));
+    assert!(text.contains("Stop"));
+    assert!(!text.contains("Disable"));
+    assert!(!text.contains("Unmask"));
 }
 
 #[test]
@@ -169,6 +320,64 @@ fn backups_tab_lists_restore_points() {
     assert!(text.contains("Restore Points"));
     assert!(text.contains("backup-1"));
     assert!(text.contains("2026-01-01 10:00"));
+}
+
+#[test]
+fn profiles_layout_shows_full_profile_names_at_eighty_columns() {
+    let app = loaded_app(Tab::Profiles);
+    let text = render_to_string(&app, 80, 24);
+    assert!(text.contains("Minimum Services"), "{text}");
+    assert!(text.contains("Developer Mode"), "{text}");
+    assert!(text.contains("Office Mode"), "{text}");
+}
+
+#[test]
+fn backups_stacked_layout_shows_full_names_at_eighty_columns() {
+    let mut app = loaded_app(Tab::Backups);
+    let name = "Restore Point (19.12.2026 00:44:07)";
+    if let Some(data) = app.data.as_mut() {
+        data.backups = Ok(vec![crate::backups::Backup {
+            name: name.to_string(),
+            timestamp: "2026-12-19_00-44-07".to_string(),
+            path: std::path::PathBuf::from("/tmp/backup.json"),
+            services: std::collections::BTreeMap::from([(
+                "cups.service".to_string(),
+                "disabled".to_string(),
+            )]),
+        }]);
+    }
+
+    let text = render_to_string(&app, 80, 24);
+    assert!(text.contains(name), "{text}");
+    assert!(text.contains("Details"), "{text}");
+}
+
+#[test]
+fn services_table_fits_eighty_columns_without_clipping_headers() {
+    let mut app = loaded_app(Tab::Services);
+    if let Some(data) = app.data.as_mut() {
+        data.blame = Ok(vec![BlameEntry {
+            time: "1min 50.857s".to_string(),
+            name: "NetworkManager.service".to_string(),
+        }]);
+    }
+
+    let text = render_to_string(&app, 80, 24);
+    let header = text
+        .lines()
+        .find(|line| line.contains("Service") && line.contains("State"))
+        .expect("services header");
+    assert!(header.contains("Sub State"), "{header}");
+    assert!(!header.contains("Type"), "{header}");
+    assert!(text.contains("NetworkManager.service"), "{text}");
+    assert!(text.contains("1min 50.857s"), "{text}");
+
+    let wide = render_to_string(&app, 100, 24);
+    let wide_header = wide
+        .lines()
+        .find(|line| line.contains("Service") && line.contains("State"))
+        .expect("wide services header");
+    assert!(wide_header.contains("Type"), "{wide_header}");
 }
 
 #[test]
@@ -381,7 +590,7 @@ fn confirmation_dialog_keeps_the_key_hint_visible() {
 
     let text = render_to_string(&app, 80, 24);
     assert!(
-        text.contains("Enable systemd-networkd-wait-online"),
+        text.contains("Disable systemd-networkd-wait-online"),
         "{text}"
     );
     assert!(text.contains("Enter to confirm"), "{text}");
@@ -414,18 +623,46 @@ fn a_long_service_description_is_not_clipped() {
     };
 
     let lines = service_detail_lines_with(Some(&service), Some(&entry));
-    let height = detail_height(&lines, MIN_WIDTH, 26);
+    let height = service_detail_height(26);
 
-    assert_eq!(
-        height,
-        block_height(&lines, MIN_WIDTH),
-        "the detail pane must not clamp the mock description"
+    assert_eq!(height, SERVICE_DETAIL_HEIGHT);
+    assert!(
+        height >= block_height(&lines, MIN_WIDTH),
+        "the fixed detail pane is shorter than the mock description"
     );
 
     let text = render_service_detail_to_string(&lines, MIN_WIDTH, height);
 
     assert!(text.contains("END-OF-DESCRIPTION."), "{text}");
     assert!(text.contains("END-OF-SUGGESTION."), "{text}");
+}
+
+#[test]
+fn services_detail_pane_keeps_its_height_across_selection() {
+    let mut app = loaded_app(Tab::Services);
+    if let Some(data) = app.data.as_mut()
+        && let Ok(services) = &mut data.services
+    {
+        services.push(Service {
+            name: "zzz.service".to_string(),
+            active: "inactive".to_string(),
+            sub: "dead".to_string(),
+            description: String::new(),
+            enabled: "disabled".to_string(),
+        });
+    }
+
+    let details_row = |app: &mut App, selected: usize| {
+        app.selected = selected;
+        let text = render_to_string(app, 80, 24);
+        text.lines()
+            .position(|line| line.contains("Details"))
+            .expect("details pane title")
+    };
+
+    let first = details_row(&mut app, 0);
+    let second = details_row(&mut app, 1);
+    assert_eq!(first, second);
 }
 
 #[test]

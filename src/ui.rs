@@ -11,7 +11,6 @@ use crate::autostart::AutostartEntry;
 use crate::custom_profiles::{self, CustomProfile};
 use crate::i18n;
 use crate::i18n::Lang;
-use crate::privilege::Action;
 use crate::system::{self, Service};
 use crate::{profiles, service_db};
 
@@ -25,6 +24,21 @@ use crate::{profiles, service_db};
 // rows. A smaller terminal gets the notice instead, as btop does.
 pub const MIN_WIDTH: u16 = 80;
 pub const MIN_HEIGHT: u16 = 24;
+
+const AUTOSTART_DELAY_WIDTH: u16 = 8;
+const PROFILE_COUNT_WIDTH: u16 = 11;
+const PROFILE_DISABLE_WIDTH: u16 = 9;
+
+const SERVICES_FULL_TABLE_WIDTH: u16 = 91;
+const SERVICE_NAME_MIN_WIDTH: u16 = 30;
+const SERVICE_STATE_WIDTH: u16 = 10;
+const SERVICE_SUB_STATE_WIDTH: u16 = 10;
+const SERVICE_ENABLED_WIDTH: u16 = 10;
+const SERVICE_TIME_WIDTH: u16 = 12;
+const SERVICE_TYPE_WIDTH: u16 = 10;
+const SERVICE_DETAIL_HEIGHT: u16 = 9;
+const PROFILES_NARROW_WIDTH: u16 = 100;
+const BACKUPS_STACKED_WIDTH: u16 = 114;
 
 pub fn fits(width: u16, height: u16) -> bool {
     width >= MIN_WIDTH && height >= MIN_HEIGHT
@@ -227,52 +241,61 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
     let [filter_area, table_area, detail_area] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(3),
-        Constraint::Length(detail_height(&detail, area.width, area.height)),
+        Constraint::Length(service_detail_height(area.height)),
     ])
     .areas(area);
 
     render_filter_bar(frame, app, filter_area);
 
-    let header = Row::new([
-        i18n::t("service_name"),
-        i18n::t("state"),
-        i18n::t("sub_state"),
-        i18n::t("tui_boot_config"),
-        i18n::t("time"),
-        i18n::t("tui_type"),
-    ])
+    let show_type = area.width >= SERVICES_FULL_TABLE_WIDTH;
+    let header = {
+        let mut labels = vec![
+            i18n::t("service_name"),
+            i18n::t("state"),
+            i18n::t("sub_state"),
+            i18n::t("tui_boot_config"),
+            i18n::t("time"),
+        ];
+        if show_type {
+            labels.push(i18n::t("tui_type"));
+        }
+        Row::new(labels)
+    }
     .style(Style::new().fg(ACCENT).bold());
     let rows = visible.iter().map(|service| {
         let time = times.get(service.name.as_str()).copied().unwrap_or("-");
-        Row::new(vec![
+        let mut cells = vec![
             Cell::from(service.name.as_str()),
             Cell::from(state_label(&service.active)).style(state_style(&service.active)),
             Cell::from(state_label(&service.sub)).style(state_style(&service.sub)),
             Cell::from(state_label(&service.enabled)).style(state_style(&service.enabled)),
             Cell::from(time).style(time_style(time)),
-            match service_db::lookup(&service.name) {
+        ];
+        if show_type {
+            cells.push(match service_db::lookup(&service.name) {
                 Some(entry) => Cell::from(entry.service_type().label())
                     .style(service_type_style(entry.service_type())),
                 None => Cell::from("-").style(muted()),
-            },
-        ])
+            });
+        }
+        Row::new(cells)
     });
 
-    let table = Table::new(
-        rows,
-        [
-            Constraint::Min(30),
-            Constraint::Length(10),
-            Constraint::Length(10),
-            Constraint::Length(10),
-            Constraint::Length(10),
-            Constraint::Length(11),
-        ],
-    )
-    .header(header)
-    .block(panel_titled(services_title(app)))
-    .row_highlight_style(highlight())
-    .highlight_symbol("> ");
+    let mut widths = vec![
+        Constraint::Min(SERVICE_NAME_MIN_WIDTH),
+        Constraint::Length(SERVICE_STATE_WIDTH),
+        Constraint::Length(SERVICE_SUB_STATE_WIDTH),
+        Constraint::Length(SERVICE_ENABLED_WIDTH),
+        Constraint::Length(SERVICE_TIME_WIDTH),
+    ];
+    if show_type {
+        widths.push(Constraint::Length(SERVICE_TYPE_WIDTH));
+    }
+    let table = Table::new(rows, widths)
+        .header(header)
+        .block(panel_titled(services_title(app)))
+        .row_highlight_style(highlight())
+        .highlight_symbol("> ");
 
     let mut state = TableState::default().with_selected(app.selected);
     frame.render_stateful_widget(table, table_area, &mut state);
@@ -442,7 +465,7 @@ fn render_autostart(frame: &mut Frame, app: &App, area: Rect) {
         [
             Constraint::Min(20),
             Constraint::Length(9),
-            Constraint::Length(6),
+            Constraint::Length(AUTOSTART_DELAY_WIDTH),
             Constraint::Min(20),
         ],
     )
@@ -508,21 +531,54 @@ fn delay_style(delay: u32) -> Style {
     }
 }
 
-fn state_label(state: &str) -> &str {
+fn state_key(state: &str) -> Option<&'static str> {
     match state {
-        "active" => i18n::t("filter_active"),
-        "inactive" => i18n::t("filter_inactive"),
-        "failed" => i18n::t("tui_state_failed"),
-        "masked" => i18n::t("filter_masked"),
-        "enabled" | "enabled-runtime" => i18n::t("tui_state_enabled"),
-        "disabled" => i18n::t("tui_state_disabled"),
-        other => other,
+        "active" => Some("filter_active"),
+        "inactive" => Some("filter_inactive"),
+        "failed" => Some("tui_state_failed"),
+        "masked" => Some("filter_masked"),
+        "enabled" | "enabled-runtime" => Some("tui_state_enabled"),
+        "disabled" => Some("tui_state_disabled"),
+        "static" => Some("tui_state_static"),
+        "indirect" => Some("tui_state_indirect"),
+        "generated" => Some("tui_state_generated"),
+        "running" => Some("tui_state_running"),
+        "exited" => Some("tui_state_exited"),
+        "dead" => Some("tui_state_dead"),
+        "plugged" => Some("tui_state_plugged"),
+        "mounted" => Some("tui_state_mounted"),
+        "linked" => Some("tui_state_linked"),
+        "waiting" => Some("tui_state_waiting"),
+        "listening" => Some("tui_state_listening"),
+        "activating" => Some("tui_state_activating"),
+        "deactivating" => Some("tui_state_deactivating"),
+        "reloading" => Some("tui_state_reloading"),
+        "auto-restart" => Some("tui_state_auto_restart"),
+        "unknown" => Some("tui_state_unknown"),
+        "alias" => Some("tui_state_alias"),
+        "transient" => Some("tui_state_transient"),
+        "bad" => Some("tui_state_bad"),
+        "start" => Some("tui_state_start"),
+        "stop" => Some("tui_state_stop"),
+        "mounting" => Some("tui_state_mounting"),
+        "unmounting" => Some("tui_state_unmounting"),
+        "maintenance" => Some("tui_state_maintenance"),
+        _ => None,
     }
 }
 
+fn state_label(state: &str) -> &str {
+    state_key(state).map_or(state, |key| i18n::t(key))
+}
+
 fn render_profiles(frame: &mut Frame, app: &App, area: Rect) {
+    let list_width = if area.width < PROFILES_NARROW_WIDTH {
+        area.width * 3 / 5
+    } else {
+        area.width / 2
+    };
     let [list_area, detail_area] =
-        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
+        Layout::horizontal([Constraint::Length(list_width), Constraint::Min(0)]).areas(area);
 
     let builtin_rows = profiles::ids().len() as u16 + 3;
     let [builtin_area, custom_area] =
@@ -534,6 +590,16 @@ fn render_profiles(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_backups(frame: &mut Frame, app: &App, area: Rect) {
+    if area.width < BACKUPS_STACKED_WIDTH {
+        let max_list_height = area.height.saturating_sub(6).max(4);
+        let list_height = (app.backups().len() as u16 + 3).clamp(4, max_list_height);
+        let [list_area, detail_area] =
+            Layout::vertical([Constraint::Length(list_height), Constraint::Min(4)]).areas(area);
+        render_backup_list(frame, app, list_area);
+        render_backup_detail(frame, app, detail_area);
+        return;
+    }
+
     let [list_area, detail_area] =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
 
@@ -572,8 +638,8 @@ fn render_profile_list(frame: &mut Frame, app: &App, area: Rect) {
         rows,
         [
             Constraint::Min(14),
-            Constraint::Length(9),
-            Constraint::Length(9),
+            Constraint::Length(PROFILE_COUNT_WIDTH),
+            Constraint::Length(PROFILE_DISABLE_WIDTH),
         ],
     )
     .header(
@@ -899,11 +965,12 @@ fn render_action_menu(frame: &mut Frame, app: &App) {
         .selected_service()
         .map(|service| service.name.as_str())
         .unwrap_or(i18n::t("service_name"));
+    let actions = app.available_actions();
 
-    let area = centered_rect(40, Action::ALL.len() as u16 + 2, frame.area());
+    let area = centered_rect(40, actions.len() as u16 + 2, frame.area());
     frame.render_widget(Clear, area);
 
-    let items = Action::ALL.iter().map(|action| Line::from(action.label()));
+    let items = actions.iter().map(|action| Line::from(action.label()));
     let list = List::new(items)
         .block(panel_titled(format!(" {unit} ")))
         .highlight_style(highlight())
@@ -1051,6 +1118,12 @@ fn block_height(lines: &[Line], width: u16) -> u16 {
 
 fn detail_height(lines: &[Line], width: u16, area_height: u16) -> u16 {
     block_height(lines, width)
+        .min(area_height.saturating_sub(4))
+        .max(4)
+}
+
+fn service_detail_height(area_height: u16) -> u16 {
+    SERVICE_DETAIL_HEIGHT
         .min(area_height.saturating_sub(4))
         .max(4)
 }

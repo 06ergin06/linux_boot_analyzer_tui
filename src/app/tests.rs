@@ -68,6 +68,23 @@ fn service(name: &str) -> Service {
     }
 }
 
+fn data_with_services(services: Vec<Service>, blame: Vec<BlameEntry>) -> SystemData {
+    SystemData {
+        info: SystemInfo {
+            os: "Test".to_string(),
+            kernel: "6.1.0".to_string(),
+            ram: "8 GB".to_string(),
+            uptime: "1m".to_string(),
+        },
+        boot: Err("n/a".to_string()),
+        blame: Ok(blame),
+        services: Ok(services),
+        autostart: Ok(Vec::new()),
+        backups: Ok(Vec::new()),
+        custom_profiles: Ok(Vec::new()),
+    }
+}
+
 fn add_device(app: &mut App) {
     if let Some(data) = app.data.as_mut()
         && let Ok(services) = &mut data.services
@@ -80,6 +97,29 @@ fn add_device(app: &mut App) {
             enabled: "unknown".to_string(),
         });
     }
+}
+
+fn add_service_with(app: &mut App, name: &str, active: &str, sub: &str, enabled: &str) {
+    if let Some(data) = app.data.as_mut()
+        && let Ok(services) = &mut data.services
+    {
+        services.push(Service {
+            name: name.to_string(),
+            active: active.to_string(),
+            sub: sub.to_string(),
+            description: String::new(),
+            enabled: enabled.to_string(),
+        });
+    }
+}
+
+fn select_service_named(app: &mut App, name: &str) {
+    let index = app
+        .visible_services()
+        .iter()
+        .position(|service| service.name == name)
+        .expect("visible service");
+    app.selected = index;
 }
 
 fn add_backup(app: &mut App) {
@@ -136,9 +176,9 @@ fn starts_on_the_analysis_tab() {
 }
 
 #[test]
-fn defaults_show_disable_recommendations_sorted_by_boot_time() {
+fn defaults_show_all_services_sorted_by_boot_time() {
     let app = App::new();
-    assert_eq!(app.service_type_filter, ServiceTypeFilter::Suggestion);
+    assert_eq!(app.service_type_filter, ServiceTypeFilter::All);
     assert_eq!(app.sort, SortBy::BootTime);
     assert_eq!(app.view, ServiceView::Services);
 }
@@ -401,6 +441,53 @@ fn the_suggestion_filter_hides_units_outside_the_knowledge_base() {
 }
 
 #[test]
+fn arrow_keys_move_through_search_results_while_typing() {
+    let mut app = app_with_services();
+    app.handle_key(press(KeyCode::Char('/')));
+    for key in typed("service") {
+        app.handle_key(key);
+    }
+    assert!(app.searching);
+    assert_eq!(app.query, "service");
+    assert_eq!(app.visible_services().len(), 2);
+    assert_eq!(app.selected, 0);
+
+    app.handle_key(press(KeyCode::Down));
+    assert_eq!(app.selected, 1);
+    assert!(app.searching);
+
+    app.handle_key(press(KeyCode::Up));
+    assert_eq!(app.selected, 0);
+
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Enter));
+    assert!(!app.searching);
+    assert_eq!(app.query, "service");
+    assert_eq!(app.selected, 1);
+
+    app.handle_key(press(KeyCode::Down));
+    assert_eq!(app.selected, 1);
+    app.handle_key(press(KeyCode::Up));
+    assert_eq!(app.selected, 0);
+}
+
+#[test]
+fn typing_another_search_character_resets_the_selection() {
+    let mut app = app_with_services();
+    app.handle_key(press(KeyCode::Char('/')));
+    for key in typed("service") {
+        app.handle_key(key);
+    }
+    app.handle_key(press(KeyCode::Down));
+    assert_eq!(app.selected, 1);
+
+    app.handle_key(press(KeyCode::Char('x')));
+    assert_eq!(app.query, "servicex");
+    assert_eq!(app.selected, 0);
+    assert!(app.searching);
+}
+
+#[test]
 fn typing_a_query_filters_services() {
     let mut app = app_with_services();
     app.handle_key(press(KeyCode::Char('/')));
@@ -429,20 +516,247 @@ fn escape_clears_the_search_query() {
 #[test]
 fn action_flow_confirms_then_asks_for_a_password() {
     let mut app = app_with_services();
-    let unit = app
-        .selected_service()
-        .map(|service| service.name.clone())
-        .unwrap_or_default();
+    select_service_named(&mut app, "b.service");
     app.handle_key(press(KeyCode::Char('a')));
     assert_eq!(app.overlay, Overlay::Menu);
 
     app.handle_key(press(KeyCode::Enter));
     assert_eq!(app.overlay, Overlay::Confirm);
-    assert_eq!(app.confirmation_prompt(), format!("Enable {unit} at boot?"));
+    assert_eq!(app.confirmation_prompt(), "Disable b.service at boot?");
 
     app.handle_key(press(KeyCode::Char('y')));
     assert_eq!(app.overlay, Overlay::Password);
     assert!(app.pending.is_some());
+}
+
+#[test]
+fn available_actions_follow_the_unit_state() {
+    let mut app = app_with_services();
+    add_service_with(&mut app, "masked.service", "inactive", "dead", "masked");
+    add_service_with(
+        &mut app,
+        "starting.service",
+        "activating",
+        "start",
+        "enabled",
+    );
+    add_service_with(&mut app, "static.service", "inactive", "dead", "static");
+    app.service_type_filter = ServiceTypeFilter::All;
+
+    select_service_named(&mut app, "b.service");
+    assert_eq!(
+        app.available_actions(),
+        vec![
+            Action::Disable,
+            Action::Stop,
+            Action::DisableAndStop,
+            Action::Mask
+        ]
+    );
+
+    select_service_named(&mut app, "a.service");
+    assert_eq!(
+        app.available_actions(),
+        vec![
+            Action::Enable,
+            Action::EnableAndStart,
+            Action::Start,
+            Action::Mask
+        ]
+    );
+
+    select_service_named(&mut app, "masked.service");
+    assert_eq!(app.available_actions(), vec![Action::Unmask]);
+
+    select_service_named(&mut app, "starting.service");
+    assert_eq!(app.available_actions(), vec![Action::Disable, Action::Mask]);
+
+    select_service_named(&mut app, "static.service");
+    assert_eq!(app.available_actions(), vec![Action::Start, Action::Mask]);
+}
+
+#[test]
+fn enable_and_start_is_offered_and_confirmed_for_a_stopped_disabled_unit() {
+    let mut app = app_with_services();
+    select_service_named(&mut app, "a.service");
+
+    app.handle_key(press(KeyCode::Char('a')));
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Enter));
+
+    assert_eq!(app.overlay, Overlay::Confirm);
+    assert_eq!(
+        app.confirmation_prompt(),
+        "Enable a.service at boot and start it now?"
+    );
+}
+
+#[test]
+fn disable_and_stop_is_offered_and_confirmed_for_an_active_enabled_unit() {
+    let mut app = app_with_services();
+    select_service_named(&mut app, "b.service");
+
+    app.handle_key(press(KeyCode::Char('a')));
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Enter));
+
+    assert_eq!(app.overlay, Overlay::Confirm);
+    assert_eq!(
+        app.confirmation_prompt(),
+        "Disable b.service at boot and stop it now?"
+    );
+}
+
+#[test]
+fn reload_keeps_the_selected_unit_when_it_is_still_visible() {
+    let mut app = app_with_services();
+    app.selected = 1;
+    assert_eq!(
+        app.selected_service().map(|service| service.name.as_str()),
+        Some("a.service")
+    );
+
+    let data = data_with_services(
+        vec![service("a.service"), service("b.service")],
+        vec![BlameEntry {
+            time: "5.000s".to_string(),
+            name: "a.service".to_string(),
+        }],
+    );
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender.send(data).expect("send data");
+
+    app.poll_data(&receiver);
+
+    assert_eq!(app.selected, 0);
+    assert_eq!(
+        app.selected_service().map(|service| service.name.as_str()),
+        Some("a.service")
+    );
+}
+
+#[test]
+fn reload_clamps_the_selection_when_the_visible_list_shrinks() {
+    let mut app = app_with_services();
+    app.selected = 1;
+
+    let data = data_with_services(vec![service("only.service")], Vec::new());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender.send(data).expect("send data");
+
+    app.poll_data(&receiver);
+
+    assert_eq!(app.selected, 0);
+    assert_eq!(
+        app.selected_service().map(|service| service.name.as_str()),
+        Some("only.service")
+    );
+}
+
+#[test]
+fn static_units_offer_mask_instead_of_disable() {
+    let mut app = app_with_services();
+    add_service_with(&mut app, "static.service", "active", "exited", "static");
+    app.service_type_filter = ServiceTypeFilter::All;
+    select_service_named(&mut app, "static.service");
+
+    app.handle_key(press(KeyCode::Char('a')));
+    assert_eq!(app.overlay, Overlay::Menu);
+    assert_eq!(app.available_actions(), vec![Action::Stop, Action::Mask]);
+
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Enter));
+    assert_eq!(app.overlay, Overlay::Confirm);
+    assert_eq!(app.confirmation_prompt(), "Mask static.service?");
+}
+
+#[test]
+fn a_panicking_worker_reports_an_error() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    spawn_command_worker(sender, || panic!("boom"));
+
+    let outcome = receiver
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("worker outcome");
+
+    match outcome {
+        CommandOutcome::Message(Err(message)) => {
+            assert_eq!(message, "Background task failed unexpectedly");
+        }
+        _ => panic!("expected an error message"),
+    }
+}
+
+#[test]
+fn an_unreadable_journal_asks_for_a_password() {
+    let mut app = app_with_services();
+    app.running = true;
+    app.command_tx
+        .send(CommandOutcome::JournalNeedsPassword(
+            "b.service".to_string(),
+        ))
+        .expect("send outcome");
+
+    app.poll_command();
+
+    assert!(!app.running);
+    assert_eq!(app.overlay, Overlay::Password);
+    assert!(matches!(
+        app.pending.as_ref(),
+        Some(Pending::Journal(unit)) if unit == "b.service"
+    ));
+}
+
+#[test]
+fn a_failed_command_requests_a_reload() {
+    let mut app = app_with_services();
+    app.running = true;
+    app.command_tx
+        .send(CommandOutcome::Message(Err("boom".to_string())))
+        .expect("send outcome");
+
+    app.poll_command();
+
+    assert!(!app.running);
+    assert!(app.reload_requested);
+    assert_eq!(app.level, Level::Error);
+    assert_eq!(app.message.as_deref(), Some("boom"));
+}
+
+#[test]
+fn run_plan_reports_completed_steps_when_a_step_fails() {
+    let plan = profiles::Plan {
+        enable: vec!["a.service".to_string()],
+        start: vec!["a.service".to_string()],
+        disable: Vec::new(),
+        stop: Vec::new(),
+    };
+    let mut calls = Vec::new();
+
+    let error = run_plan_with(&plan, "", |verb, units, _| {
+        calls.push((
+            verb.to_string(),
+            units
+                .iter()
+                .map(|unit| (*unit).to_string())
+                .collect::<Vec<_>>(),
+        ));
+        if verb == "start" {
+            Err("Failed to start a.service".to_string())
+        } else {
+            Ok(String::new())
+        }
+    })
+    .expect_err("plan should fail");
+
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1].0, "start");
+    assert!(
+        error.starts_with("start failed: Failed to start a.service"),
+        "message was: {error}"
+    );
+    assert!(error.contains("completed: enable"), "message was: {error}");
 }
 
 #[test]
@@ -498,6 +812,17 @@ fn quick_optimize_asks_for_confirmation_on_the_analysis_tab() {
         app.confirmation_prompt(),
         "Disable 1 recommended service(s)?"
     );
+    match app.pending.as_ref() {
+        Some(Pending::Bulk { plan, states }) => {
+            assert_eq!(plan.disable, vec!["bluetooth.service".to_string()]);
+            assert_eq!(plan.stop, vec!["bluetooth.service".to_string()]);
+            assert_eq!(
+                states.get("bluetooth.service").map(String::as_str),
+                Some("enabled")
+            );
+        }
+        _ => panic!("quick optimize should stage a bulk plan"),
+    }
 }
 
 #[test]
@@ -536,6 +861,18 @@ fn export_report_writes_a_file_and_copies_it() {
 
     assert_eq!(app.take_clipboard().as_deref(), Some(contents.as_str()));
     assert!(app.take_clipboard().is_none());
+}
+
+#[test]
+fn long_system_labels_keep_a_space_before_the_value() {
+    for (label, value) in [("İşletim Sistemi:", "Linux"), ("Çalışma Süresi:", "1h")] {
+        let line = labelled(label, value);
+        assert!(
+            line.contains(&format!("{label} ")),
+            "label and value are glued together: {line:?}"
+        );
+        assert!(line.ends_with(value), "value clipped from {line:?}");
+    }
 }
 
 #[test]
@@ -625,6 +962,23 @@ fn form_edits_the_active_field() {
 }
 
 #[test]
+fn export_report_copies_to_the_clipboard_when_writing_fails() {
+    let mut app = app_with_services();
+    app.tab = Tab::Analysis;
+
+    app.write_report("/");
+
+    assert_eq!(app.level, Level::Error);
+    let message = app.message.clone().unwrap_or_default();
+    assert!(
+        message.contains("report copied to the clipboard"),
+        "message was: {message}"
+    );
+    let copied = app.take_clipboard().unwrap_or_default();
+    assert!(copied.contains("Linux Boot Analysis Report"));
+}
+
+#[test]
 fn profiles_savings_count_enabled_slow_services() {
     let mut app = app_with_services();
     add_optimizable(&mut app);
@@ -694,6 +1048,15 @@ fn applying_a_profile_confirms_with_a_plan() {
     app.handle_key(press(KeyCode::Char('a')));
     assert_eq!(app.overlay, Overlay::Confirm);
     assert!(app.confirmation_prompt().starts_with("Apply this profile?"));
+    match app.pending.as_ref() {
+        Some(Pending::ApplyProfile { states, .. }) => {
+            assert_eq!(
+                states.get("cups.service").map(String::as_str),
+                Some("enabled")
+            );
+        }
+        _ => panic!("applying a profile should snapshot the unit states"),
+    }
 }
 
 fn add_custom_profile(app: &mut App, name: &str, services: &[(&str, &str)]) {
