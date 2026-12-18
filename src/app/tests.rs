@@ -82,6 +82,29 @@ fn add_device(app: &mut App) {
     }
 }
 
+fn add_service_with(app: &mut App, name: &str, active: &str, sub: &str, enabled: &str) {
+    if let Some(data) = app.data.as_mut()
+        && let Ok(services) = &mut data.services
+    {
+        services.push(Service {
+            name: name.to_string(),
+            active: active.to_string(),
+            sub: sub.to_string(),
+            description: String::new(),
+            enabled: enabled.to_string(),
+        });
+    }
+}
+
+fn select_service_named(app: &mut App, name: &str) {
+    let index = app
+        .visible_services()
+        .iter()
+        .position(|service| service.name == name)
+        .expect("visible service");
+    app.selected = index;
+}
+
 fn add_backup(app: &mut App) {
     if let Some(data) = app.data.as_mut() {
         data.backups = Ok(vec![Backup {
@@ -429,20 +452,70 @@ fn escape_clears_the_search_query() {
 #[test]
 fn action_flow_confirms_then_asks_for_a_password() {
     let mut app = app_with_services();
-    let unit = app
-        .selected_service()
-        .map(|service| service.name.clone())
-        .unwrap_or_default();
+    select_service_named(&mut app, "b.service");
     app.handle_key(press(KeyCode::Char('a')));
     assert_eq!(app.overlay, Overlay::Menu);
 
     app.handle_key(press(KeyCode::Enter));
     assert_eq!(app.overlay, Overlay::Confirm);
-    assert_eq!(app.confirmation_prompt(), format!("Enable {unit} at boot?"));
+    assert_eq!(app.confirmation_prompt(), "Disable b.service at boot?");
 
     app.handle_key(press(KeyCode::Char('y')));
     assert_eq!(app.overlay, Overlay::Password);
     assert!(app.pending.is_some());
+}
+
+#[test]
+fn available_actions_follow_the_unit_state() {
+    let mut app = app_with_services();
+    add_service_with(&mut app, "masked.service", "inactive", "dead", "masked");
+    add_service_with(
+        &mut app,
+        "starting.service",
+        "activating",
+        "start",
+        "enabled",
+    );
+    add_service_with(&mut app, "static.service", "inactive", "dead", "static");
+    app.service_type_filter = ServiceTypeFilter::All;
+
+    select_service_named(&mut app, "b.service");
+    assert_eq!(
+        app.available_actions(),
+        vec![Action::Disable, Action::Stop, Action::Mask]
+    );
+
+    select_service_named(&mut app, "a.service");
+    assert_eq!(
+        app.available_actions(),
+        vec![Action::Enable, Action::Start, Action::Mask]
+    );
+
+    select_service_named(&mut app, "masked.service");
+    assert_eq!(app.available_actions(), vec![Action::Unmask]);
+
+    select_service_named(&mut app, "starting.service");
+    assert_eq!(app.available_actions(), vec![Action::Disable, Action::Mask]);
+
+    select_service_named(&mut app, "static.service");
+    assert_eq!(app.available_actions(), vec![Action::Start, Action::Mask]);
+}
+
+#[test]
+fn static_units_offer_mask_instead_of_disable() {
+    let mut app = app_with_services();
+    add_service_with(&mut app, "static.service", "active", "exited", "static");
+    app.service_type_filter = ServiceTypeFilter::All;
+    select_service_named(&mut app, "static.service");
+
+    app.handle_key(press(KeyCode::Char('a')));
+    assert_eq!(app.overlay, Overlay::Menu);
+    assert_eq!(app.available_actions(), vec![Action::Stop, Action::Mask]);
+
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Enter));
+    assert_eq!(app.overlay, Overlay::Confirm);
+    assert_eq!(app.confirmation_prompt(), "Mask static.service?");
 }
 
 #[test]

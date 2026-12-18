@@ -209,6 +209,9 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tui_state_enabled", "enabled", "etkin"),
     ("tui_state_disabled", "disabled", "devre dışı"),
     ("tui_state_failed", "failed", "başarısız"),
+    ("tui_state_static", "Static (Fixed)", "Statik (Sabit Ayar)"),
+    ("tui_state_indirect", "Indirect", "Dolaylı (İndirekt)"),
+    ("tui_state_generated", "Generated", "Oluşturulmuş"),
     (
         "tui_no_kb_entry",
         "No knowledge-base entry for this service.",

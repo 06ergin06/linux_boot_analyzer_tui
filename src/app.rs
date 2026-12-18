@@ -316,6 +316,12 @@ impl App {
         self.visible_services().get(self.selected).copied()
     }
 
+    pub fn available_actions(&self) -> Vec<Action> {
+        self.selected_service()
+            .map(available_actions_for)
+            .unwrap_or_default()
+    }
+
     pub fn view_total(&self) -> usize {
         self.services().map_or(0, |services| {
             services
@@ -808,14 +814,17 @@ impl App {
     }
 
     fn handle_menu_key(&mut self, key: KeyEvent) {
+        let actions = self.available_actions();
         match key.code {
             KeyCode::Esc => self.overlay = Overlay::None,
             KeyCode::Down | KeyCode::Char('j') => {
-                self.menu_index = (self.menu_index + 1).min(Action::ALL.len() - 1);
+                if !actions.is_empty() {
+                    self.menu_index = (self.menu_index + 1).min(actions.len() - 1);
+                }
             }
             KeyCode::Up | KeyCode::Char('k') => self.menu_index = self.menu_index.saturating_sub(1),
             KeyCode::Enter => {
-                if let Some(action) = Action::ALL.get(self.menu_index).copied() {
+                if let Some(action) = actions.get(self.menu_index).copied() {
                     self.choose_action(action);
                 }
             }
@@ -869,6 +878,9 @@ impl App {
     }
 
     fn choose_action(&mut self, action: Action) {
+        if !self.available_actions().contains(&action) {
+            return;
+        }
         let Some(unit) = self.selected_service().map(|service| service.name.clone()) else {
             return;
         };
@@ -1464,6 +1476,25 @@ fn ctrl_c(key: KeyEvent) -> bool {
 
 fn labelled(label: &str, value: &str) -> String {
     format!("  {label:<10}{value}")
+}
+
+fn available_actions_for(service: &Service) -> Vec<Action> {
+    let enabled = service.enabled.as_str();
+    let masked = service.sub == "masked" || enabled == "masked";
+    let locked = matches!(enabled, "static" | "indirect" | "masked" | "generated");
+    let transitioning = matches!(service.active.as_str(), "activating" | "deactivating");
+
+    Action::ALL
+        .into_iter()
+        .filter(|action| match action {
+            Action::Enable => !locked && !profiles::is_enabled(enabled),
+            Action::Disable => !locked && profiles::is_enabled(enabled),
+            Action::Start => !masked && !transitioning && service.active != "active",
+            Action::Stop => !masked && !transitioning && service.active == "active",
+            Action::Mask => !masked,
+            Action::Unmask => masked,
+        })
+        .collect()
 }
 
 fn report_path() -> String {

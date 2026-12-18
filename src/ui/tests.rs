@@ -103,8 +103,26 @@ fn action_menu_overlay_lists_the_available_actions() {
     let mut app = loaded_app(Tab::Services);
     app.overlay = Overlay::Menu;
     let text = render_to_string(&app, 100, 24);
-    assert!(text.contains("Enable"));
-    assert!(text.contains("Unmask"));
+    assert!(text.contains("Disable"));
+    assert!(text.contains("Stop"));
+    assert!(text.contains("Mask"));
+    assert!(!text.contains("Unmask"));
+}
+
+#[test]
+fn static_unit_menu_offers_mask_not_disable() {
+    let mut app = loaded_app(Tab::Services);
+    if let Some(data) = app.data.as_mut()
+        && let Ok(services) = &mut data.services
+    {
+        services[0].enabled = "static".to_string();
+    }
+    app.overlay = Overlay::Menu;
+    let text = render_to_string(&app, 100, 24);
+    assert!(text.contains("Mask"));
+    assert!(text.contains("Stop"));
+    assert!(!text.contains("Disable"));
+    assert!(!text.contains("Unmask"));
 }
 
 #[test]
@@ -381,7 +399,7 @@ fn confirmation_dialog_keeps_the_key_hint_visible() {
 
     let text = render_to_string(&app, 80, 24);
     assert!(
-        text.contains("Enable systemd-networkd-wait-online"),
+        text.contains("Disable systemd-networkd-wait-online"),
         "{text}"
     );
     assert!(text.contains("Enter to confirm"), "{text}");

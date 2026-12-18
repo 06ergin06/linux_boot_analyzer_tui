@@ -11,7 +11,6 @@ use crate::autostart::AutostartEntry;
 use crate::custom_profiles::{self, CustomProfile};
 use crate::i18n;
 use crate::i18n::Lang;
-use crate::privilege::Action;
 use crate::system::{self, Service};
 use crate::{profiles, service_db};
 
@@ -516,6 +515,9 @@ fn state_label(state: &str) -> &str {
         "masked" => i18n::t("filter_masked"),
         "enabled" | "enabled-runtime" => i18n::t("tui_state_enabled"),
         "disabled" => i18n::t("tui_state_disabled"),
+        "static" => i18n::t("tui_state_static"),
+        "indirect" => i18n::t("tui_state_indirect"),
+        "generated" => i18n::t("tui_state_generated"),
         other => other,
     }
 }
@@ -899,11 +901,12 @@ fn render_action_menu(frame: &mut Frame, app: &App) {
         .selected_service()
         .map(|service| service.name.as_str())
         .unwrap_or(i18n::t("service_name"));
+    let actions = app.available_actions();
 
-    let area = centered_rect(40, Action::ALL.len() as u16 + 2, frame.area());
+    let area = centered_rect(40, actions.len() as u16 + 2, frame.area());
     frame.render_widget(Clear, area);
 
-    let items = Action::ALL.iter().map(|action| Line::from(action.label()));
+    let items = actions.iter().map(|action| Line::from(action.label()));
     let list = List::new(items)
         .block(panel_titled(format!(" {unit} ")))
         .highlight_style(highlight())
