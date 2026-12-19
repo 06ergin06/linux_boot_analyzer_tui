@@ -13,9 +13,11 @@ interface is in English and Turkish.
 
 - **Analysis** – boot time, system info, the slowest services and what can be
   optimized.
-- **Services** – list systemd units, search and filter them, and enable,
-  disable, start, stop or mask one.
-- **Autostart** – manage the entries in `~/.config/autostart`.
+- **Services** – list systemd units, search and filter them, and change their
+  boot or current state: enable/disable at boot, start/stop now, combined
+  enable+start or disable+stop, or mask/unmask.
+- **Autostart** – manage the entries in `$XDG_CONFIG_HOME/autostart`
+  (default `~/.config/autostart`).
 - **Profiles** – apply a ready-made profile (Office, Developer, Minimum) or
   create your own.
 - **Backups** – create a restore point and go back to it later.
@@ -30,9 +32,9 @@ interface is in English and Turkish.
 | --- | --- |
 | ![Autostart tab](docs/screenshots/autostart.png) | ![Profiles tab](docs/screenshots/profiles.png) |
 
-| Backups | |
-| --- | --- |
-| ![Backups tab](docs/screenshots/backups.png) | |
+| Backups |
+| --- |
+| ![Backups tab](docs/screenshots/backups.png) |
 
 ## Requirements
 
@@ -101,12 +103,14 @@ screen. The common ones:
 
 ## Your files
 
-Everything the app writes lives in `~/.config/linux-boot-analyzer-tui/`: the
-chosen language in `config.json`, restore points in `backups/`, and the profiles
-you create in `profiles/`. Reports written with `w` land in the current
-directory.
+The app uses `$XDG_CONFIG_HOME` (default `~/.config`). Its own files live in
+`linux-boot-analyzer-tui/` there: the chosen language in `config.json`,
+restore points in `backups/`, and the profiles you create in `profiles/`.
+Autostart edits are written to `autostart/*.desktop` beside it. Reports
+written with `w` land in the current directory and are also copied to the
+clipboard.
 
 ## License
 
-GPL-3.0. The files in `assets/` are copied from
-[pardus-boot-analyzer](https://github.com/06ergin06/pardus-boot-analyzer).
+GPL-3.0. The files in `assets/` are synced from
+[systemd-service-db](https://github.com/06ergin06/systemd-service-db).
