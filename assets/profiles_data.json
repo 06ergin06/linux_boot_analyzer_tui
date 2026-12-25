@@ -70,16 +70,32 @@
     }
   },
   "safe_to_disable_services": [
+    "apport.service",
     "avahi-daemon.service",
-    "bluetooth.service",
+    "bpftune.service",
     "colord.service",
     "cups-browsed.service",
     "cups.service",
+    "e2scrub_all.service",
+    "e2scrub_reap.service",
+    "geoclue.service",
+    "kdump-tools.service",
     "lm-sensors.service",
     "lm_sensors.service",
+    "man-db.service",
     "ModemManager.service",
+    "motd-news.service",
+    "networkd-dispatcher.service",
     "NetworkManager-wait-online.service",
-    "smartmontools.service"
+    "plocate-updatedb.service",
+    "setvtrgb.service",
+    "smartmontools.service",
+    "sysstat-collect.service",
+    "sysstat.service",
+    "systemd-binfmt.service",
+    "systemd-udev-settle.service",
+    "update-notifier-download.service",
+    "wtmpdb-update-boot.service"
   ],
   "labels": {
     "cups.service": {
