@@ -151,17 +151,17 @@ fn add_optimizable(app: &mut App) {
     if let Some(data) = app.data.as_mut() {
         if let Ok(services) = &mut data.services {
             services.push(Service {
-                name: "bluetooth.service".to_string(),
+                name: "cups.service".to_string(),
                 active: "active".to_string(),
                 sub: "running".to_string(),
-                description: "Bluetooth".to_string(),
+                description: "Printing".to_string(),
                 enabled: "enabled".to_string(),
             });
         }
         if let Ok(blame) = &mut data.blame {
             blame.push(BlameEntry {
                 time: "1.500s".to_string(),
-                name: "bluetooth.service".to_string(),
+                name: "cups.service".to_string(),
             });
         }
     }
@@ -795,7 +795,7 @@ fn quick_optimize_lists_safe_enabled_services() {
 
     let optimizable = app.optimizable_services();
     assert_eq!(optimizable.len(), 1);
-    assert_eq!(optimizable[0].name, "bluetooth.service");
+    assert_eq!(optimizable[0].name, "cups.service");
     assert!((optimizable[0].seconds - 1.5).abs() < 1e-9);
 }
 
@@ -814,10 +814,10 @@ fn quick_optimize_asks_for_confirmation_on_the_analysis_tab() {
     );
     match app.pending.as_ref() {
         Some(Pending::Bulk { plan, states }) => {
-            assert_eq!(plan.disable, vec!["bluetooth.service".to_string()]);
-            assert_eq!(plan.stop, vec!["bluetooth.service".to_string()]);
+            assert_eq!(plan.disable, vec!["cups.service".to_string()]);
+            assert_eq!(plan.stop, vec!["cups.service".to_string()]);
             assert_eq!(
-                states.get("bluetooth.service").map(String::as_str),
+                states.get("cups.service").map(String::as_str),
                 Some("enabled")
             );
         }
