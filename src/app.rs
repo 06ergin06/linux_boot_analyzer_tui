@@ -134,10 +134,16 @@ enum CommandOutcome {
     JournalNeedsPassword(String),
 }
 
+pub struct LoaderMessage {
+    pub generation: u64,
+    pub data: Result<SystemData, String>,
+}
+
 pub struct App {
     pub tab: Tab,
     pub should_quit: bool,
     pub report_dir: Option<PathBuf>,
+    pub loader_generation: u64,
     pub data: Option<SystemData>,
     pub selected: usize,
     pub autostart_selected: usize,
@@ -186,6 +192,7 @@ impl App {
             tab: Tab::Analysis,
             should_quit: false,
             report_dir: None,
+            loader_generation: 0,
             data: None,
             selected: 0,
             autostart_selected: 0,
@@ -228,9 +235,25 @@ impl App {
         }
     }
 
-    pub fn poll_data(&mut self, receiver: &Receiver<SystemData>) {
+    pub fn next_load_generation(&mut self) -> u64 {
+        self.loader_generation += 1;
+        self.loader_generation
+    }
+
+    pub fn poll_data(&mut self, receiver: &Receiver<LoaderMessage>) {
         match receiver.try_recv() {
-            Ok(data) => {
+            Ok(message) => {
+                if message.generation != self.loader_generation {
+                    return;
+                }
+                let data = match message.data {
+                    Ok(data) => data,
+                    Err(error) => {
+                        self.loading = false;
+                        self.notify(error, Level::Error);
+                        return;
+                    }
+                };
                 let previous = self.selected_service().map(|service| service.name.clone());
                 self.data = Some(data);
                 self.loading = false;
@@ -1070,7 +1093,7 @@ impl App {
         let Some(entry) = self.selected_autostart() else {
             return;
         };
-        let result = autostart::set_enabled(entry, !entry.enabled);
+        let result = autostart::toggle(entry);
         self.finish_local(result);
     }
 

@@ -22,9 +22,8 @@ use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::Duration;
 
-use app::App;
+use app::{App, LoaderMessage};
 use crossterm::event::{self, Event};
-use system::SystemData;
 
 const EVENT_POLL: Duration = Duration::from_millis(200);
 
@@ -78,10 +77,12 @@ fn parse_report_dir(args: &[String]) -> Option<std::path::PathBuf> {
     None
 }
 
-fn spawn_loader(sender: &Sender<SystemData>) {
+fn spawn_loader(sender: &Sender<LoaderMessage>, generation: u64) {
     let sender = sender.clone();
     thread::spawn(move || {
-        let _ = sender.send(system::load());
+        let data = std::panic::catch_unwind(system::load)
+            .map_err(|_| i18n::t("tui_worker_failed").to_string());
+        let _ = sender.send(LoaderMessage { generation, data });
     });
 }
 
@@ -106,10 +107,10 @@ fn main() -> io::Result<()> {
     // screen, and restores it afterwards even if the closure panics.
     ratatui::run(|terminal| {
         let (sender, receiver) = mpsc::channel();
-        spawn_loader(&sender);
-
         let mut app = App::new();
         app.report_dir = report_dir.clone();
+        let generation = app.next_load_generation();
+        spawn_loader(&sender, generation);
 
         while !app.should_quit {
             app.poll_data(&receiver);
@@ -136,7 +137,8 @@ fn main() -> io::Result<()> {
 
             if app.reload_requested {
                 app.reload_requested = false;
-                spawn_loader(&sender);
+                let generation = app.next_load_generation();
+                spawn_loader(&sender, generation);
             }
         }
 

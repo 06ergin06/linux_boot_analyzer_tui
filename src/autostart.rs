@@ -236,26 +236,36 @@ pub fn remove(path: &Path) -> Result<(), String> {
     })
 }
 
-pub fn set_enabled(entry: &AutostartEntry, enabled: bool) -> Result<(), String> {
-    save(entry, enabled, entry.delay)
-}
-
 pub fn set_delay(entry: &AutostartEntry, delay: u32) -> Result<(), String> {
-    save(entry, entry.enabled, delay)
+    let (contents, current) = read_current(entry)?;
+    let updated = update(&contents, &current, current.enabled, delay);
+    write_entry(&entry.path, &updated)
 }
 
-fn save(entry: &AutostartEntry, enabled: bool, delay: u32) -> Result<(), String> {
+// Two quick toggles may run before a reload delivers new entries; always
+// invert the state on disk instead of the snapshot on screen.
+pub fn toggle(entry: &AutostartEntry) -> Result<(), String> {
+    let (contents, current) = read_current(entry)?;
+    let updated = update(&contents, &current, !current.enabled, current.delay);
+    write_entry(&entry.path, &updated)
+}
+
+fn read_current(entry: &AutostartEntry) -> Result<(String, AutostartEntry), String> {
     let contents = fs::read_to_string(&entry.path).map_err(|err| {
         i18n::fill(
             i18n::t("err_read_path"),
             &[&entry.path.display().to_string(), &err.to_string()],
         )
     })?;
-    let updated = update(&contents, entry, enabled, delay);
-    file::write_atomic(&entry.path, updated.as_bytes()).map_err(|err| {
+    let current = parse(&entry.path, &contents);
+    Ok((contents, current))
+}
+
+fn write_entry(path: &Path, contents: &str) -> Result<(), String> {
+    file::write_atomic(path, contents.as_bytes()).map_err(|err| {
         i18n::fill(
             i18n::t("err_write_path"),
-            &[&entry.path.display().to_string(), &err.to_string()],
+            &[&path.display().to_string(), &err.to_string()],
         )
     })
 }
@@ -468,7 +478,7 @@ mod tests {
         let entry = parse(&path, &fs::read_to_string(&path).expect("read"));
         assert!(!entry.enabled);
 
-        set_enabled(&entry, true).expect("save must succeed");
+        toggle(&entry).expect("save must succeed");
         let saved = fs::read_to_string(&path).expect("read");
         let _ = fs::remove_file(&path);
 
@@ -485,7 +495,7 @@ mod tests {
         let path = temp_entry("disable", "[Desktop Entry]\nName=App\nExec=app\n");
         let entry = parse(&path, &fs::read_to_string(&path).expect("read"));
 
-        set_enabled(&entry, false).expect("save must succeed");
+        toggle(&entry).expect("save must succeed");
         let saved = fs::read_to_string(&path).expect("read");
         let _ = fs::remove_file(&path);
 
@@ -531,6 +541,28 @@ mod tests {
 
         assert!(saved.contains("Exec=app\n"), "{saved}");
         assert!(saved.contains("X-GNOME-Autostart-Delay=0\n"), "{saved}");
+    }
+
+    #[test]
+    fn toggle_uses_the_file_state_not_the_stale_entry() {
+        let path = temp_entry(
+            "stale-toggle",
+            "[Desktop Entry]\nName=App\nExec=app\nX-GNOME-Autostart-enabled=false\n",
+        );
+        let stale = parse(
+            &path,
+            "[Desktop Entry]\nName=App\nExec=app\nX-GNOME-Autostart-enabled=true\n",
+        );
+
+        toggle(&stale).expect("toggle must succeed");
+        let saved = fs::read_to_string(&path).expect("read");
+        let _ = fs::remove_file(&path);
+
+        assert!(
+            saved.contains("X-GNOME-Autostart-enabled=true\n"),
+            "{saved}"
+        );
+        assert!(parse(&path, &saved).enabled);
     }
 
     #[test]

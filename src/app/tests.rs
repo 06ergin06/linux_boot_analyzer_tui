@@ -625,7 +625,12 @@ fn reload_keeps_the_selected_unit_when_it_is_still_visible() {
         }],
     );
     let (sender, receiver) = std::sync::mpsc::channel();
-    sender.send(data).expect("send data");
+    sender
+        .send(LoaderMessage {
+            generation: 0,
+            data: Ok(data),
+        })
+        .expect("send data");
 
     app.poll_data(&receiver);
 
@@ -643,7 +648,12 @@ fn reload_clamps_the_selection_when_the_visible_list_shrinks() {
 
     let data = data_with_services(vec![service("only.service")], Vec::new());
     let (sender, receiver) = std::sync::mpsc::channel();
-    sender.send(data).expect("send data");
+    sender
+        .send(LoaderMessage {
+            generation: 0,
+            data: Ok(data),
+        })
+        .expect("send data");
 
     app.poll_data(&receiver);
 
@@ -1447,7 +1457,12 @@ fn changing_selection_filters_reload_and_tabs_resets_detail_scroll() {
     app.profile_detail_scroll = 4;
     let data = data_with_services(vec![service("only.service")], Vec::new());
     let (sender, receiver) = std::sync::mpsc::channel();
-    sender.send(data).expect("send data");
+    sender
+        .send(LoaderMessage {
+            generation: 0,
+            data: Ok(data),
+        })
+        .expect("send data");
     app.poll_data(&receiver);
     assert_eq!(app.service_detail_scroll, 0);
     assert_eq!(app.profile_detail_scroll, 0);
@@ -1505,7 +1520,12 @@ fn reload_clamps_the_autostart_profile_and_backup_selections() {
         },
     ]);
     let (sender, receiver) = std::sync::mpsc::channel();
-    sender.send(data).expect("send data");
+    sender
+        .send(LoaderMessage {
+            generation: 0,
+            data: Ok(data),
+        })
+        .expect("send data");
     app.poll_data(&receiver);
 
     assert_eq!(app.autostart_selected, 1);
@@ -1536,4 +1556,45 @@ fn a_confirmed_action_stays_pending_while_a_command_runs() {
     app.handle_key(press(KeyCode::Esc));
     assert_eq!(app.overlay, Overlay::None);
     assert!(app.pending.is_none());
+}
+
+#[test]
+fn stale_or_failed_loader_results_do_not_replace_the_current_data() {
+    let mut app = app_with_services();
+    assert_eq!(app.next_load_generation(), 1);
+    assert_eq!(app.next_load_generation(), 2);
+    let (sender, receiver) = std::sync::mpsc::channel();
+
+    sender
+        .send(LoaderMessage {
+            generation: 1,
+            data: Ok(data_with_services(
+                vec![service("stale.service")],
+                Vec::new(),
+            )),
+        })
+        .expect("send stale data");
+    app.poll_data(&receiver);
+    assert!(
+        app.visible_services()
+            .iter()
+            .any(|service| service.name == "b.service"),
+        "the stale result must not replace the data"
+    );
+    assert!(
+        !app.visible_services()
+            .iter()
+            .any(|service| service.name == "stale.service")
+    );
+
+    sender
+        .send(LoaderMessage {
+            generation: 2,
+            data: Err("load failed".to_string()),
+        })
+        .expect("send failed load");
+    app.poll_data(&receiver);
+    assert_eq!(app.message.as_deref(), Some("load failed"));
+    assert_eq!(app.level, Level::Error);
+    assert!(!app.loading);
 }
