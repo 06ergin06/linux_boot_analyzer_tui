@@ -449,6 +449,7 @@ impl App {
 
         let mut optimizable: Vec<OptimizableService> = blame
             .iter()
+            .filter(|entry| entry.name.ends_with(".service"))
             .filter(|entry| safe.contains(&entry.name))
             .filter_map(|entry| {
                 let service = services.iter().find(|service| service.name == entry.name)?;
@@ -552,7 +553,11 @@ impl App {
         lines.push(i18n::t("tui_slowest_services").to_string());
         match &data.blame {
             Ok(entries) => {
-                for entry in entries.iter().take(20) {
+                for entry in entries
+                    .iter()
+                    .filter(|entry| entry.name.ends_with(".service"))
+                    .take(20)
+                {
                     lines.push(format!("  {:>10}  {}", entry.time, entry.name));
                 }
             }

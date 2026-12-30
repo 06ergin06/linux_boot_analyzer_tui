@@ -1786,3 +1786,30 @@ fn optimizable_services_print_time_before_name() {
 
     assert!(text.contains("    1.500s  cups.service"), "{text}");
 }
+
+#[test]
+fn analysis_lists_only_service_units() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.blame = Ok(vec![
+            BlameEntry {
+                time: "3.000s".to_string(),
+                name: "dev-sda.device".to_string(),
+            },
+            BlameEntry {
+                time: "2.500s".to_string(),
+                name: "systemd-sysext.socket".to_string(),
+            },
+            BlameEntry {
+                time: "2.000s".to_string(),
+                name: "b.service".to_string(),
+            },
+        ]);
+    }
+
+    let text = app.analysis_lines().join("\n");
+
+    assert!(text.contains("b.service"), "{text}");
+    assert!(!text.contains("dev-sda.device"), "{text}");
+    assert!(!text.contains("systemd-sysext.socket"), "{text}");
+}
