@@ -90,8 +90,8 @@ pub fn render(frame: &mut Frame, app: &App) {
     render_tabs(frame, app, header);
     render_body(frame, app, body);
     render_footer(frame, app, footer);
-    render_overlay(frame, app);
     render_info(frame, app);
+    render_overlay(frame, app);
 }
 
 fn render_too_small(frame: &mut Frame) {

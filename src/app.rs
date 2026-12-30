@@ -356,6 +356,7 @@ impl App {
             }
             Ok(CommandOutcome::JournalNeedsPassword(unit)) => {
                 self.running = false;
+                self.info = None;
                 self.pending = Some(Pending::Journal(unit));
                 self.password_input.clear();
                 self.run_pending();
@@ -842,10 +843,6 @@ impl App {
             return;
         }
 
-        if self.info.is_some() {
-            return self.handle_info_key(key);
-        }
-
         match self.overlay {
             Overlay::Password => return self.handle_password_key(key),
             Overlay::Menu => return self.handle_menu_key(key),
@@ -855,6 +852,10 @@ impl App {
             Overlay::ProfileForm => return self.handle_profile_form_key(key),
             Overlay::Language => return self.handle_language_key(key),
             Overlay::None => {}
+        }
+
+        if self.info.is_some() {
+            return self.handle_info_key(key);
         }
 
         if self.searching {
@@ -1124,6 +1125,7 @@ impl App {
         };
 
         if pending.needs_password() && self.password.is_none() && !self.has_cached_credentials() {
+            self.info = None;
             self.password_input.clear();
             self.overlay = Overlay::Password;
             return;

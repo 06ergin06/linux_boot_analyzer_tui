@@ -1942,3 +1942,24 @@ fn a_too_small_terminal_quits_from_an_open_overlay_search_or_info() {
     assert!(app.should_quit);
     assert!(app.info.is_some());
 }
+
+#[test]
+fn a_password_prompt_after_an_async_outcome_closes_an_open_info_pane() {
+    let mut app = app_with_services();
+    app.running = true;
+    app.info = Some(InfoPane {
+        title: "Help".to_string(),
+        lines: vec!["line".to_string()],
+        scroll: 0,
+    });
+    app.command_tx
+        .send(CommandOutcome::JournalNeedsPassword(
+            "b.service".to_string(),
+        ))
+        .expect("send outcome");
+
+    app.poll_command();
+
+    assert!(app.info.is_none());
+    assert_eq!(app.overlay, Overlay::Password);
+}
