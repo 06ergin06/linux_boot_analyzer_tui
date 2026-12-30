@@ -802,3 +802,30 @@ fn the_new_profile_form_shows_every_candidate_and_its_hint() {
     assert!(text.contains("[ ] Cellular Modem Controller"), "{text}");
     assert!(text.contains("Enter: create"), "{text}");
 }
+
+#[test]
+fn list_errors_are_shown_instead_of_the_empty_state() {
+    let mut app = loaded_app(Tab::Autostart);
+    if let Some(data) = app.data.as_mut() {
+        data.autostart = Err("autostart read failed".to_string());
+    }
+    let text = render_to_string(&app, 100, 24);
+    assert!(text.contains("autostart read failed"), "{text}");
+    assert!(!text.contains("No startup application found"), "{text}");
+
+    let mut app = loaded_app(Tab::Backups);
+    if let Some(data) = app.data.as_mut() {
+        data.backups = Err("backups read failed".to_string());
+    }
+    let text = render_to_string(&app, 100, 24);
+    assert!(text.contains("backups read failed"), "{text}");
+    assert!(!text.contains("Press 'b' to create one"), "{text}");
+
+    let mut app = loaded_app(Tab::Profiles);
+    if let Some(data) = app.data.as_mut() {
+        data.custom_profiles = Err("profiles read failed".to_string());
+    }
+    let text = render_to_string(&app, 100, 24);
+    assert!(text.contains("profiles read failed"), "{text}");
+    assert!(!text.contains("No custom profiles found"), "{text}");
+}

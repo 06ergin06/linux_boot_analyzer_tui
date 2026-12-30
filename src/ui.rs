@@ -451,8 +451,20 @@ fn detail_line(label: &str, value: &str) -> Line<'static> {
 }
 
 fn render_autostart(frame: &mut Frame, app: &App, area: Rect) {
-    let entries = app.autostart_entries();
     let block = panel("tab_autostart");
+
+    if let Some(error) = app.autostart_error() {
+        frame.render_widget(
+            Paragraph::new(error)
+                .style(Style::new().fg(BAD))
+                .block(block)
+                .wrap(Wrap { trim: true }),
+            area,
+        );
+        return;
+    }
+
+    let entries = app.autostart_entries();
 
     if entries.is_empty() {
         frame.render_widget(
@@ -622,6 +634,17 @@ fn render_profiles(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_backups(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(error) = app.backups_error() {
+        frame.render_widget(
+            Paragraph::new(error)
+                .style(Style::new().fg(BAD))
+                .block(panel("backup_noktalari"))
+                .wrap(Wrap { trim: true }),
+            area,
+        );
+        return;
+    }
+
     if area.width < BACKUPS_STACKED_WIDTH {
         let max_list_height = area.height.saturating_sub(6).max(4);
         let list_height = (app.backups().len() as u16 + 3).clamp(4, max_list_height);
@@ -692,8 +715,20 @@ fn render_profile_list(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_custom_profile_list(frame: &mut Frame, app: &App, area: Rect) {
-    let profiles = app.custom_profiles();
     let block = panel("user_custom_profilleri");
+
+    if let Some(error) = app.custom_profiles_error() {
+        frame.render_widget(
+            Paragraph::new(error)
+                .style(Style::new().fg(BAD))
+                .block(block)
+                .wrap(Wrap { trim: true }),
+            area,
+        );
+        return;
+    }
+
+    let profiles = app.custom_profiles();
 
     if profiles.is_empty() {
         frame.render_widget(

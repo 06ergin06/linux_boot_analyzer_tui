@@ -245,6 +245,16 @@ impl App {
                     .unwrap_or(fallback);
                 self.service_detail_scroll = 0;
                 self.profile_detail_scroll = 0;
+
+                let autostart_count = self.autostart_entries().len();
+                self.autostart_selected = self
+                    .autostart_selected
+                    .min(autostart_count.saturating_sub(1));
+                let profile_count = self.profile_count();
+                self.profiles_selected =
+                    self.profiles_selected.min(profile_count.saturating_sub(1));
+                let backup_count = self.backups().len();
+                self.backups_selected = self.backups_selected.min(backup_count.saturating_sub(1));
             }
             Err(TryRecvError::Disconnected) => self.loading = false,
             Err(TryRecvError::Empty) => {}
@@ -529,6 +539,27 @@ impl App {
             .and_then(|data| data.backups.as_ref().ok())
             .map(Vec::as_slice)
             .unwrap_or_default()
+    }
+
+    pub fn backups_error(&self) -> Option<&str> {
+        self.data
+            .as_ref()
+            .and_then(|data| data.backups.as_ref().err())
+            .map(String::as_str)
+    }
+
+    pub fn autostart_error(&self) -> Option<&str> {
+        self.data
+            .as_ref()
+            .and_then(|data| data.autostart.as_ref().err())
+            .map(String::as_str)
+    }
+
+    pub fn custom_profiles_error(&self) -> Option<&str> {
+        self.data
+            .as_ref()
+            .and_then(|data| data.custom_profiles.as_ref().err())
+            .map(String::as_str)
     }
 
     pub fn selected_profile(&self) -> Option<&'static str> {

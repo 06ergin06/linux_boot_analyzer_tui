@@ -1474,3 +1474,41 @@ fn detail_scroll_keys_do_not_touch_the_analysis_scroll() {
     assert_eq!(app.service_detail_scroll, 0);
     assert!(app.analysis_scroll > 0);
 }
+
+#[test]
+fn reload_clamps_the_autostart_profile_and_backup_selections() {
+    let mut app = app_with_services();
+    app.tab = Tab::Autostart;
+    app.autostart_selected = 5;
+    app.profiles_selected = 9;
+    app.backups_selected = 9;
+
+    let mut data = data_with_services(vec![service("only.service")], Vec::new());
+    data.autostart = Ok(vec![
+        AutostartEntry {
+            path: PathBuf::from("/tmp/one.desktop"),
+            name: "One".to_string(),
+            exec: "one".to_string(),
+            comment: String::new(),
+            icon: "system-run".to_string(),
+            delay: 0,
+            enabled: true,
+        },
+        AutostartEntry {
+            path: PathBuf::from("/tmp/two.desktop"),
+            name: "Two".to_string(),
+            exec: "two".to_string(),
+            comment: String::new(),
+            icon: "system-run".to_string(),
+            delay: 0,
+            enabled: true,
+        },
+    ]);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender.send(data).expect("send data");
+    app.poll_data(&receiver);
+
+    assert_eq!(app.autostart_selected, 1);
+    assert_eq!(app.profiles_selected, crate::profiles::ids().len() - 1);
+    assert_eq!(app.backups_selected, 0);
+}
