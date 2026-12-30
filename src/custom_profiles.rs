@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::config;
+use crate::file;
 use crate::i18n;
 
 pub const CANDIDATES: [(&str, &str); 9] = [
@@ -145,7 +146,7 @@ fn save_in(dir: &Path, name: &str, services: &BTreeMap<String, String>) -> Resul
         .map_err(|err| i18n::fill(i18n::t("err_write_profile"), &[&err.to_string()]))?;
     contents.push('\n');
 
-    fs::write(&path, contents).map_err(|err| {
+    file::write_atomic(&path, contents.as_bytes()).map_err(|err| {
         i18n::fill(
             i18n::t("err_write_path"),
             &[&path.display().to_string(), &err.to_string()],

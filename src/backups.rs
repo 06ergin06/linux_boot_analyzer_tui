@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::config;
+use crate::file;
 use crate::i18n;
 use crate::process;
 
@@ -77,7 +78,11 @@ pub fn list() -> Result<Vec<Backup>, String> {
 
 pub fn create(services: BTreeMap<String, String>) -> Result<Backup, String> {
     let dir = dir().ok_or_else(|| i18n::t("err_no_config_dir").to_string())?;
-    fs::create_dir_all(&dir).map_err(|err| {
+    create_in(&dir, services)
+}
+
+fn create_in(dir: &Path, services: BTreeMap<String, String>) -> Result<Backup, String> {
+    fs::create_dir_all(dir).map_err(|err| {
         i18n::fill(
             i18n::t("err_create_dir"),
             &[&dir.display().to_string(), &err.to_string()],
@@ -86,16 +91,16 @@ pub fn create(services: BTreeMap<String, String>) -> Result<Backup, String> {
 
     let (timestamp, pretty) = now();
     let name = i18n::fill(i18n::t("restore_point_name"), &[&pretty]);
-    let path = dir.join(format!("backup_{timestamp}.json"));
+    let path = file::unique_path(dir, &format!("backup_{timestamp}"), "json");
 
-    let file = BackupFile {
+    let backup_file = BackupFile {
         timestamp: timestamp.clone(),
         name: name.clone(),
         services: services.clone(),
     };
-    let json = serde_json::to_string_pretty(&file)
+    let json = serde_json::to_string_pretty(&backup_file)
         .map_err(|err| i18n::fill(i18n::t("err_encode_backup"), &[&err.to_string()]))?;
-    fs::write(&path, json).map_err(|err| {
+    file::write_atomic(&path, json.as_bytes()).map_err(|err| {
         i18n::fill(
             i18n::t("err_write_path"),
             &[&path.display().to_string(), &err.to_string()],
@@ -179,5 +184,34 @@ mod tests {
         let (stamp, pretty) = now();
         assert!(!stamp.is_empty());
         assert!(!pretty.is_empty());
+    }
+
+    #[test]
+    fn two_backups_in_the_same_second_do_not_overwrite_each_other() {
+        let dir = std::env::temp_dir().join("opencode-backups-unique");
+        let _ = fs::remove_dir_all(&dir);
+        let services = BTreeMap::from([("cups.service".to_string(), "disabled".to_string())]);
+
+        let first = create_in(&dir, services.clone()).expect("first backup");
+        let second = create_in(&dir, services).expect("second backup");
+
+        assert_ne!(first.path, second.path);
+        assert!(first.path.exists());
+        assert!(second.path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unique_backup_names_get_a_counter_on_a_clash() {
+        let dir = std::env::temp_dir().join("opencode-backups-clash");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        fs::write(dir.join("backup_2026-01-01_00-00-00.json"), "{}").expect("write");
+
+        assert_eq!(
+            file::unique_path(&dir, "backup_2026-01-01_00-00-00", "json"),
+            dir.join("backup_2026-01-01_00-00-00-1.json")
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }

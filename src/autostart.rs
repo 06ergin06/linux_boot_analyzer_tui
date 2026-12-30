@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::config;
+use crate::file;
 use crate::i18n;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,7 +217,7 @@ pub fn add(name: &str, command: &str) -> Result<PathBuf, String> {
 
     let path = unique_path(&dir, name);
     let contents = render(name, command, "", "system-run", true, 0);
-    fs::write(&path, contents).map_err(|err| {
+    file::write_atomic(&path, contents.as_bytes()).map_err(|err| {
         i18n::fill(
             i18n::t("err_write_path"),
             &[&path.display().to_string(), &err.to_string()],
@@ -251,7 +252,7 @@ fn save(entry: &AutostartEntry, enabled: bool, delay: u32) -> Result<(), String>
         )
     })?;
     let updated = update(&contents, entry, enabled, delay);
-    fs::write(&entry.path, updated).map_err(|err| {
+    file::write_atomic(&entry.path, updated.as_bytes()).map_err(|err| {
         i18n::fill(
             i18n::t("err_write_path"),
             &[&entry.path.display().to_string(), &err.to_string()],

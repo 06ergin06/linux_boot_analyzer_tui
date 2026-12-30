@@ -115,7 +115,8 @@ pub fn save_preference(lang: Lang) {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = fs::write(path, format!("{{\n  \"lang\": \"{}\"\n}}\n", lang.code()));
+    let contents = format!("{{\n  \"lang\": \"{}\"\n}}\n", lang.code());
+    let _ = crate::file::write_atomic(&path, contents.as_bytes());
 }
 
 const TRANSLATIONS: &[(&str, &str, &str)] = &[

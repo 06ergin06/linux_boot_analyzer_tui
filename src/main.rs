@@ -7,6 +7,7 @@ mod backups;
 mod clipboard;
 mod config;
 mod custom_profiles;
+mod file;
 mod filters;
 mod i18n;
 mod privilege;
