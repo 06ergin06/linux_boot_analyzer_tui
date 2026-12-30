@@ -117,7 +117,10 @@ fn spawn_loader(sender: &Sender<LoaderMessage>, generation: u64) {
 }
 
 fn main() -> io::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
     match parse_cli(args.iter().cloned()) {
         Cli::Help => {
             print_help();

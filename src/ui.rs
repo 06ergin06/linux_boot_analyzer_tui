@@ -1265,7 +1265,7 @@ fn wrapped_rows(text: &str, width: usize) -> usize {
             continue;
         }
 
-        let length = part.chars().count();
+        let length = Span::raw(part).width();
         if column == 0 {
             column = length;
         } else if column + gap + length <= width {
