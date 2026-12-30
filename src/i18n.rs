@@ -74,10 +74,17 @@ pub fn t(key: &str) -> &str {
 }
 
 pub fn fill(template: &str, values: &[&str]) -> String {
-    let mut text = template.to_string();
+    let mut text = String::with_capacity(template.len());
+    let mut rest = template;
     for value in values {
-        text = text.replacen("{}", value, 1);
+        let Some(index) = rest.find("{}") else {
+            break;
+        };
+        text.push_str(&rest[..index]);
+        text.push_str(value);
+        rest = &rest[index + 2..];
     }
+    text.push_str(rest);
     text
 }
 
@@ -953,6 +960,15 @@ mod tests {
         assert_eq!(Lang::ALL, [Lang::En, Lang::Tr]);
         assert_eq!(Lang::Tr.code(), "tr");
         assert_eq!(Lang::Tr.native_name(), "Türkçe");
+    }
+
+    #[test]
+    fn fill_does_not_replace_placeholders_inside_a_value() {
+        let text = fill(
+            "{} failed: {} (completed: {})",
+            &["enable", "foo {} bar", "none"],
+        );
+        assert_eq!(text, "enable failed: foo {} bar (completed: none)");
     }
 
     #[test]
