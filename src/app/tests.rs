@@ -1512,3 +1512,28 @@ fn reload_clamps_the_autostart_profile_and_backup_selections() {
     assert_eq!(app.profiles_selected, crate::profiles::ids().len() - 1);
     assert_eq!(app.backups_selected, 0);
 }
+
+#[test]
+fn a_confirmed_action_stays_pending_while_a_command_runs() {
+    let mut app = app_with_services();
+    app.password = Some("secret".to_string());
+    app.running = true;
+    select_service_named(&mut app, "b.service");
+    app.handle_key(press(KeyCode::Char('a')));
+    app.handle_key(press(KeyCode::Enter));
+    assert_eq!(app.overlay, Overlay::Confirm);
+
+    app.handle_key(press(KeyCode::Char('y')));
+
+    assert_eq!(app.overlay, Overlay::Confirm);
+    assert!(app.pending.is_some());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("A command is already running.")
+    );
+    assert!(app.running);
+
+    app.handle_key(press(KeyCode::Esc));
+    assert_eq!(app.overlay, Overlay::None);
+    assert!(app.pending.is_none());
+}

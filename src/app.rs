@@ -1033,7 +1033,6 @@ impl App {
     }
 
     fn run_pending(&mut self) {
-        self.overlay = Overlay::None;
         let Some(pending) = self.pending.as_ref() else {
             return;
         };
@@ -1044,17 +1043,15 @@ impl App {
             return;
         }
 
+        if self.refuse_while_running() {
+            return;
+        }
+
+        self.overlay = Overlay::None;
         let Some(pending) = self.pending.take() else {
             return;
         };
         let password = self.password.clone().unwrap_or_default();
-        self.spawn_pending(pending, password);
-    }
-
-    fn spawn_pending(&mut self, pending: Pending, password: String) {
-        if self.refuse_while_running() {
-            return;
-        }
         let sender = self.command_tx.clone();
         self.running = true;
         self.clear_message();
