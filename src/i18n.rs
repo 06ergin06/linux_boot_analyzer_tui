@@ -108,8 +108,22 @@ fn saved_language() -> Option<Lang> {
 }
 
 fn detect_language() -> Lang {
-    let value = std::env::var("LC_ALL")
-        .or_else(|_| std::env::var("LANG"))
+    detect_language_from(
+        std::env::var("LC_ALL").ok(),
+        std::env::var("LC_MESSAGES").ok(),
+        std::env::var("LANG").ok(),
+    )
+}
+
+fn detect_language_from(
+    lc_all: Option<String>,
+    lc_messages: Option<String>,
+    lang: Option<String>,
+) -> Lang {
+    let value = [lc_all, lc_messages, lang]
+        .into_iter()
+        .flatten()
+        .find(|value| !value.is_empty())
         .unwrap_or_default();
     let code = value.split(['.', '_']).next().unwrap_or_default();
     Lang::from_code(code).unwrap_or(Lang::En)
@@ -1024,6 +1038,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn empty_locale_variables_fall_back_to_the_next_one() {
+        assert_eq!(
+            detect_language_from(
+                Some(String::new()),
+                Some(String::new()),
+                Some("tr_TR.UTF-8".to_string())
+            ),
+            Lang::Tr
+        );
+        assert_eq!(
+            detect_language_from(
+                Some("en_US.UTF-8".to_string()),
+                Some("tr_TR.UTF-8".to_string()),
+                Some("tr_TR.UTF-8".to_string())
+            ),
+            Lang::En
+        );
+        assert_eq!(
+            detect_language_from(None, Some("tr_TR.UTF-8".to_string()), None),
+            Lang::Tr
+        );
+        assert_eq!(detect_language_from(None, None, None), Lang::En);
     }
 
     #[test]
