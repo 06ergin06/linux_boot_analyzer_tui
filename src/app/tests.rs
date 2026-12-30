@@ -1691,3 +1691,17 @@ fn masked_runtime_units_are_treated_as_masked() {
         Some("masked-runtime")
     );
 }
+
+#[test]
+fn a_blame_error_replaces_the_optimal_system_message() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.blame = Err("systemctl exited with an error: no bus".to_string());
+    }
+
+    let text = app.analysis_lines().join("\n");
+
+    assert!(text.contains("no bus"), "{text}");
+    assert!(!text.contains("optimal state"), "{text}");
+    assert!(app.optimizable_services().is_empty());
+}

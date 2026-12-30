@@ -506,24 +506,34 @@ impl App {
 
         lines.push(String::new());
         lines.push(i18n::t("startup_optimizasyonu").to_string());
-        let optimizable = self.optimizable_services();
-        if optimizable.is_empty() {
-            lines.push(format!("  {}", i18n::t("no_optimizable_services")));
-        } else {
-            let total: f64 = optimizable.iter().map(|item| item.seconds).sum();
-            lines.push(format!(
-                "  {}: ~{total:.2} {}",
-                i18n::t("tui_potential_savings"),
-                i18n::t("tui_second")
-            ));
-            lines.push(format!("  {}", i18n::t("tui_suggested_services")));
-            for item in &optimizable {
-                lines.push(format!("    {:<42} {:>9}", item.name, item.time));
-                if !item.suggestion.is_empty() {
-                    lines.push(format!("      {}", item.suggestion));
-                }
+        let optimizable = match (&data.blame, &data.services) {
+            (Err(err), _) | (_, Err(err)) => {
+                lines.push(format!("  {err}"));
+                None
             }
-            lines.push(format!("  {}", i18n::t("tui_optimize_hint")));
+            _ => Some(self.optimizable_services()),
+        };
+        match optimizable {
+            None => {}
+            Some(optimizable) if optimizable.is_empty() => {
+                lines.push(format!("  {}", i18n::t("no_optimizable_services")));
+            }
+            Some(optimizable) => {
+                let total: f64 = optimizable.iter().map(|item| item.seconds).sum();
+                lines.push(format!(
+                    "  {}: ~{total:.2} {}",
+                    i18n::t("tui_potential_savings"),
+                    i18n::t("tui_second")
+                ));
+                lines.push(format!("  {}", i18n::t("tui_suggested_services")));
+                for item in &optimizable {
+                    lines.push(format!("    {:<42} {:>9}", item.name, item.time));
+                    if !item.suggestion.is_empty() {
+                        lines.push(format!("      {}", item.suggestion));
+                    }
+                }
+                lines.push(format!("  {}", i18n::t("tui_optimize_hint")));
+            }
         }
 
         lines.push(String::new());
