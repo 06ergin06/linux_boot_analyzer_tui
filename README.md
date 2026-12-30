@@ -107,8 +107,9 @@ The app uses `$XDG_CONFIG_HOME` (default `~/.config`). Its own files live in
 `linux-boot-analyzer-tui/` there: the chosen language in `config.json`,
 restore points in `backups/`, and the profiles you create in `profiles/`.
 Autostart edits are written to `autostart/*.desktop` beside it. Reports
-written with `w` land in the current directory and are also copied to the
-clipboard.
+written with `w` go to `$XDG_STATE_HOME/linux-boot-analyzer-tui/reports/`
+(default `~/.local/state/linux-boot-analyzer-tui/reports/`), or to the
+directory given with `--report-dir`, and are also copied to the clipboard.
 
 ## License
 
