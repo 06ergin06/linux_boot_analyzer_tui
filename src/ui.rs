@@ -187,6 +187,19 @@ fn analysis_line(line: &str) -> Line<'static> {
     let body = line.trim_start();
     let pad = " ".repeat(line.len() - body.len());
 
+    // Duration rows come before the indentation check: right-aligned short
+    // durations are padded with spaces and can look as indented as a
+    // suggestion.
+    if let Some((time, name)) = body.split_once("  ")
+        && system::parse_duration_seconds(time) > 0.0
+    {
+        return Line::from(vec![
+            Span::raw(pad),
+            Span::styled(format!("{time}  "), time_style(time)),
+            Span::raw(name.to_string()),
+        ]);
+    }
+
     // Six-space indented lines are suggestions: never parse their text as a
     // "label: value" pair just because the sentence contains ": ".
     if pad.len() >= 6 {
@@ -203,16 +216,6 @@ fn analysis_line(line: &str) -> Line<'static> {
             Span::raw(pad),
             Span::styled(format!("{label}: "), muted()),
             Span::styled(value.to_string(), value_style),
-        ]);
-    }
-
-    if let Some((time, name)) = body.split_once("  ")
-        && system::parse_duration_seconds(time) > 0.0
-    {
-        return Line::from(vec![
-            Span::raw(pad),
-            Span::styled(format!("{time}  "), time_style(time)),
-            Span::raw(name.to_string()),
         ]);
     }
 

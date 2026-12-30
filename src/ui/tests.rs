@@ -915,3 +915,15 @@ fn a_suggestion_line_with_a_colon_keeps_its_style() {
     let line = analysis_line("      Note: this suggestion stays muted");
     assert_eq!(line.style, Style::new().fg(MUTED));
 }
+
+#[test]
+fn short_duration_rows_keep_the_time_style() {
+    let slowest = analysis_line("      2.345s  b.service");
+    assert_eq!(slowest.spans[1].style, time_style("2.345s"));
+    assert_eq!(slowest.spans[1].content, "2.345s  ");
+    assert_eq!(slowest.spans[2].content, "b.service");
+
+    let optimizable = analysis_line("        1.500s  cups.service");
+    assert_eq!(optimizable.spans[1].style, time_style("1.500s"));
+    assert_eq!(optimizable.spans[1].content, "1.500s  ");
+}
