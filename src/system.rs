@@ -87,7 +87,19 @@ fn parse_boot_summary(line: &str) -> Option<BootSummary> {
     if line.is_empty() {
         return None;
     }
-    let total = line.rsplit('=').next()?.trim().to_string();
+    let total = match line.rsplit_once('=') {
+        Some((_, total)) => total.trim().to_string(),
+        // "Startup finished in 22.713s" has no breakdown; the total is the
+        // last duration token.
+        None => line
+            .split_whitespace()
+            .last()
+            .map(str::to_string)
+            .unwrap_or_default(),
+    };
+    if total.is_empty() {
+        return None;
+    }
     Some(BootSummary {
         total,
         detail: line.to_string(),
@@ -106,8 +118,11 @@ pub fn parse_breakdown(detail: &str) -> Vec<BootComponent> {
         .filter_map(|segment| {
             let (before, after) = segment.split_once('(')?;
             let label = after.split(')').next()?.trim();
-            let time = before.split_whitespace().last()?;
-            if label.is_empty() {
+            let time = before
+                .trim()
+                .strip_prefix("Startup finished in ")
+                .unwrap_or(before.trim());
+            if label.is_empty() || time.is_empty() {
                 return None;
             }
             Some(BootComponent {
@@ -457,6 +472,25 @@ mod tests {
     #[test]
     fn empty_boot_line_is_rejected() {
         assert!(parse_boot_summary("   ").is_none());
+    }
+
+    #[test]
+    fn parses_total_boot_time_without_a_breakdown() {
+        let summary =
+            parse_boot_summary("Startup finished in 22.713s").expect("summary without equals");
+        assert_eq!(summary.total, "22.713s");
+        assert_eq!(summary.detail, "Startup finished in 22.713s");
+    }
+
+    #[test]
+    fn parses_boot_stages_with_minute_durations() {
+        let components = parse_breakdown(
+            "Startup finished in 1min 5.678s (firmware) + 2.345s (kernel) = 1min 8.023s",
+        );
+        assert_eq!(components.len(), 2);
+        assert_eq!(components[0].time, "1min 5.678s");
+        assert_eq!(components[0].label, "firmware");
+        assert_eq!(components[1].time, "2.345s");
     }
 
     #[test]
