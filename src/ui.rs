@@ -302,7 +302,7 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
     }
     let table = Table::new(rows, widths)
         .header(header)
-        .block(panel_titled(services_title(app)))
+        .block(panel_titled(services_title(app, visible.len())))
         .row_highlight_style(highlight())
         .highlight_symbol("> ");
 
@@ -316,11 +316,11 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
     render_service_detail(frame, &detail, detail_area, scroll);
 }
 
-fn services_title(app: &App) -> String {
+fn services_title(app: &App, visible_count: usize) -> String {
     let count = i18n::fill(
         i18n::t("tui_view_count"),
         &[
-            &app.visible_services().len().to_string(),
+            &visible_count.to_string(),
             &app.view_total().to_string(),
             i18n::t("service_count"),
         ],

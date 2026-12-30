@@ -390,14 +390,14 @@ impl App {
                     .then_with(|| a.name.cmp(&b.name))
             }),
             SortBy::BootTime => {
-                let times = self.blame_times();
+                let times: HashMap<&str, f64> = self
+                    .blame_times()
+                    .into_iter()
+                    .map(|(name, time)| (name, parse_duration_seconds(time)))
+                    .collect();
                 visible.sort_by(|a, b| {
-                    let a_time = times
-                        .get(a.name.as_str())
-                        .map_or(0.0, |t| parse_duration_seconds(t));
-                    let b_time = times
-                        .get(b.name.as_str())
-                        .map_or(0.0, |t| parse_duration_seconds(t));
+                    let a_time = times.get(a.name.as_str()).copied().unwrap_or(0.0);
+                    let b_time = times.get(b.name.as_str()).copied().unwrap_or(0.0);
                     b_time.total_cmp(&a_time).then_with(|| a.name.cmp(&b.name))
                 });
             }
