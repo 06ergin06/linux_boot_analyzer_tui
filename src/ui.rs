@@ -187,6 +187,12 @@ fn analysis_line(line: &str) -> Line<'static> {
     let body = line.trim_start();
     let pad = " ".repeat(line.len() - body.len());
 
+    // Six-space indented lines are suggestions: never parse their text as a
+    // "label: value" pair just because the sentence contains ": ".
+    if pad.len() >= 6 {
+        return Line::from(line.to_string()).style(muted());
+    }
+
     if let Some((label, value)) = body.split_once(": ") {
         let value_style = if label == i18n::t("toplam_boot") {
             Style::new().fg(WARN).bold()
@@ -208,10 +214,6 @@ fn analysis_line(line: &str) -> Line<'static> {
             Span::styled(format!("{time}  "), time_style(time)),
             Span::raw(name.to_string()),
         ]);
-    }
-
-    if pad.len() >= 6 {
-        return Line::from(line.to_string()).style(muted());
     }
 
     Line::from(line.to_string())
@@ -888,12 +890,12 @@ fn profile_detail_lines(app: &App) -> Vec<Line<'_>> {
     let name = profile.map_or(id, |profile| profile.name());
     let description = profile.map_or("", |profile| profile.description());
 
+    let savings = app.profile_savings(id);
     let mut lines = vec![
         Line::from(i18n::fill(i18n::t("tui_profile_label"), &[name])).bold(),
         Line::from(description).style(muted()),
         Line::from(""),
-        Line::from(savings_line(app.profile_savings(id)))
-            .style(savings_style(app.profile_savings(id))),
+        Line::from(savings_line(savings)).style(savings_style(savings)),
         Line::from(""),
     ];
 

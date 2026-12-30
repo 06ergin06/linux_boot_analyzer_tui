@@ -909,3 +909,9 @@ fn a_long_status_message_wraps_onto_several_rows() {
 
     assert!(text.contains("TAIL-MARKER"), "{text}");
 }
+
+#[test]
+fn a_suggestion_line_with_a_colon_keeps_its_style() {
+    let line = analysis_line("      Note: this suggestion stays muted");
+    assert_eq!(line.style, Style::new().fg(MUTED));
+}

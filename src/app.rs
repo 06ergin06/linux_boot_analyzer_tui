@@ -539,7 +539,7 @@ impl App {
                 ));
                 lines.push(format!("  {}", i18n::t("tui_suggested_services")));
                 for item in &optimizable {
-                    lines.push(format!("    {:<42} {:>9}", item.name, item.time));
+                    lines.push(format!("    {:>10}  {}", item.time, item.name));
                     if !item.suggestion.is_empty() {
                         lines.push(format!("      {}", item.suggestion));
                     }

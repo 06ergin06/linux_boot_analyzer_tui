@@ -1776,3 +1776,13 @@ fn a_reload_resets_the_analysis_scroll() {
 
     assert_eq!(app.analysis_scroll, 0);
 }
+
+#[test]
+fn optimizable_services_print_time_before_name() {
+    let mut app = app_with_services();
+    add_optimizable(&mut app);
+
+    let text = app.analysis_lines().join("\n");
+
+    assert!(text.contains("    1.500s  cups.service"), "{text}");
+}
