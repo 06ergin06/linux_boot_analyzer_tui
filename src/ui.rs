@@ -422,7 +422,7 @@ fn state_style(state: &str) -> Style {
         "active" | "running" | "enabled" | "enabled-runtime" => Style::new().fg(OK),
         "activating" | "deactivating" | "reloading" => Style::new().fg(WARN),
         "failed" => Style::new().fg(BAD).bold(),
-        "masked" => Style::new().fg(WARN),
+        "masked" | "masked-runtime" => Style::new().fg(WARN),
         _ => muted(),
     }
 }
@@ -580,7 +580,7 @@ fn state_key(state: &str) -> Option<&'static str> {
         "active" => Some("filter_active"),
         "inactive" => Some("filter_inactive"),
         "failed" => Some("tui_state_failed"),
-        "masked" => Some("filter_masked"),
+        "masked" | "masked-runtime" => Some("filter_masked"),
         "enabled" | "enabled-runtime" => Some("tui_state_enabled"),
         "disabled" => Some("tui_state_disabled"),
         "static" => Some("tui_state_static"),

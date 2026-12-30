@@ -1722,11 +1722,14 @@ fn labelled(label: &str, value: &str) -> String {
 }
 
 fn is_masked_state(enabled: &str, sub: &str) -> bool {
-    enabled == "masked" || sub == "masked"
+    matches!(enabled, "masked" | "masked-runtime") || matches!(sub, "masked" | "masked-runtime")
 }
 
 fn is_locked_enabled_state(enabled: &str) -> bool {
-    matches!(enabled, "static" | "indirect" | "masked" | "generated")
+    matches!(
+        enabled,
+        "static" | "indirect" | "masked" | "masked-runtime" | "generated"
+    )
 }
 
 fn available_actions_for(service: &Service) -> Vec<Action> {

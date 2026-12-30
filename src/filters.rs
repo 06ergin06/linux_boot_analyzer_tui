@@ -46,7 +46,10 @@ impl StatusFilter {
             StatusFilter::Active => service.active == "active",
             StatusFilter::Inactive => service.active == "inactive",
             StatusFilter::Disabled => service.enabled == "disabled" || service.sub == "disabled",
-            StatusFilter::Masked => service.enabled == "masked" || service.sub == "masked",
+            StatusFilter::Masked => {
+                matches!(service.enabled.as_str(), "masked" | "masked-runtime")
+                    || matches!(service.sub.as_str(), "masked" | "masked-runtime")
+            }
         }
     }
 }
@@ -193,9 +196,12 @@ mod tests {
     fn status_filter_matches_expected_states() {
         let active = service("sshd.service", "active", "enabled");
         let disabled = service("cups.service", "inactive", "disabled");
+        let masked_runtime = service("net.service", "inactive", "masked-runtime");
         assert!(StatusFilter::Active.matches(&active));
         assert!(!StatusFilter::Active.matches(&disabled));
         assert!(StatusFilter::Disabled.matches(&disabled));
+        assert!(StatusFilter::Masked.matches(&masked_runtime));
+        assert!(!StatusFilter::Masked.matches(&active));
     }
 
     #[test]

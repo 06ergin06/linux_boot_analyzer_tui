@@ -109,6 +109,7 @@ fn service_state_labels_fit_the_enabled_column() {
         "indirect",
         "generated",
         "masked",
+        "masked-runtime",
         "failed",
     ] {
         let label = state_label(state);
@@ -131,6 +132,7 @@ fn turkish_state_labels_fit_the_state_columns() {
         "inactive",
         "failed",
         "masked",
+        "masked-runtime",
         "enabled",
         "enabled-runtime",
         "disabled",

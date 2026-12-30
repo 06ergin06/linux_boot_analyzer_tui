@@ -1671,3 +1671,23 @@ fn a_unit_file_listing_warning_is_shown_in_the_status_and_analysis() {
     );
     assert!(app.analysis_lines().join("\n").contains("no bus"));
 }
+
+#[test]
+fn masked_runtime_units_are_treated_as_masked() {
+    let mut app = app_with_services();
+    add_service_with(
+        &mut app,
+        "runtime.service",
+        "inactive",
+        "dead",
+        "masked-runtime",
+    );
+    select_service_named(&mut app, "runtime.service");
+
+    assert_eq!(app.available_actions(), vec![Action::Unmask]);
+    assert_eq!(
+        app.selected_service()
+            .map(|service| service.enabled.as_str()),
+        Some("masked-runtime")
+    );
+}
