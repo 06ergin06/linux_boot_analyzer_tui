@@ -71,25 +71,28 @@ pub fn parse(path: &Path, contents: &str) -> AutostartEntry {
     let mut gnome_delay: Option<u32> = None;
 
     for line in entry_lines(contents) {
-        let line = line.trim();
-        if let Some(value) = line.strip_prefix("Name=") {
-            entry.name = value.to_string();
-        } else if let Some(value) = line.strip_prefix("Exec=") {
-            let (delay, command) = split_delay(value);
-            entry.exec = command;
-            exec_delay = delay;
-        } else if let Some(value) = line.strip_prefix("Comment=") {
-            entry.comment = value.to_string();
-        } else if let Some(value) = line.strip_prefix("Icon=") {
-            entry.icon = value.to_string();
-        } else if let Some(value) = line.strip_prefix("X-GNOME-Autostart-enabled=") {
-            gnome_enabled = value.trim().eq_ignore_ascii_case("true");
-        } else if let Some(value) = line.strip_prefix("Hidden=") {
-            hidden = value.trim().eq_ignore_ascii_case("true");
-        } else if let Some(value) = line.strip_prefix("X-GNOME-Autostart-Delay=")
-            && let Ok(delay) = value.trim().parse()
-        {
-            gnome_delay = Some(delay);
+        let Some((key, value)) = line.trim().split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "Name" => entry.name = value.to_string(),
+            "Exec" => {
+                let (delay, command) = split_delay(value.trim());
+                entry.exec = command;
+                exec_delay = delay;
+            }
+            "Comment" => entry.comment = value.to_string(),
+            "Icon" => entry.icon = value.to_string(),
+            "X-GNOME-Autostart-enabled" => {
+                gnome_enabled = value.trim().eq_ignore_ascii_case("true");
+            }
+            "Hidden" => hidden = value.trim().eq_ignore_ascii_case("true"),
+            "X-GNOME-Autostart-Delay" => {
+                if let Ok(delay) = value.trim().parse() {
+                    gnome_delay = Some(delay);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -288,7 +291,8 @@ fn update(contents: &str, entry: &AutostartEntry, enabled: bool, delay: u32) -> 
         ("Hidden", bool_text(!enabled)),
     ];
 
-    let mut in_entry = true;
+    let has_groups = contents.lines().any(|line| line.trim().starts_with('['));
+    let mut in_entry = !has_groups;
     let mut seen = [false; 4];
     let mut lines: Vec<String> = Vec::new();
 
@@ -591,6 +595,28 @@ mod tests {
 
         assert_eq!(entry.name, "Right");
         assert_eq!(entry.exec, "app");
+    }
+
+    #[test]
+    fn update_ignores_the_preamble_and_accepts_spaced_keys() {
+        let path = temp_entry(
+            "preamble-update",
+            "Exec=stray\n[Desktop Entry]\nName=App\nExec = myapp\n",
+        );
+        let entry = parse(&path, "[Desktop Entry]\nName=App\nExec = myapp\n");
+        assert_eq!(entry.exec, "myapp");
+
+        toggle(&entry).expect("toggle must succeed");
+        let saved = fs::read_to_string(&path).expect("read");
+        let _ = fs::remove_file(&path);
+
+        assert!(saved.starts_with("Exec=stray\n"), "{saved}");
+        assert!(saved.contains("Exec=myapp\n"), "{saved}");
+        assert!(!saved.contains("Exec = myapp"), "{saved}");
+        assert!(
+            saved.contains("X-GNOME-Autostart-enabled=false\n"),
+            "{saved}"
+        );
     }
 
     #[test]
