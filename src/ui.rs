@@ -39,6 +39,7 @@ const SERVICE_TYPE_WIDTH: u16 = 10;
 const SERVICE_DETAIL_HEIGHT: u16 = 9;
 const PROFILES_NARROW_WIDTH: u16 = 100;
 const BACKUPS_STACKED_WIDTH: u16 = 114;
+const MAX_STATUS_ROWS: usize = 3;
 
 pub fn fits(width: u16, height: u16) -> bool {
     width >= MIN_WIDTH && height >= MIN_HEIGHT
@@ -77,10 +78,12 @@ pub fn render(frame: &mut Frame, app: &App) {
         return;
     }
 
+    let (status_text, _) = status_line(app);
+    let footer_height = 1 + status_rows(status_text, frame.area().width) as u16;
     let [header, body, footer] = Layout::vertical([
         Constraint::Length(3),
         Constraint::Min(0),
-        Constraint::Length(2),
+        Constraint::Length(footer_height),
     ])
     .areas(frame.area());
 
@@ -974,13 +977,8 @@ fn savings_line(seconds: f64) -> String {
     }
 }
 
-fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
-    let [keys, status] =
-        Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(area);
-
-    frame.render_widget(Paragraph::new(action_hints(app)).style(muted()), keys);
-
-    let (status_text, style) = match (&app.message, app.running) {
+fn status_line(app: &App) -> (&str, Style) {
+    match (&app.message, app.running) {
         (Some(message), _) => (
             message.as_str(),
             match app.level {
@@ -991,9 +989,31 @@ fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
         ),
         (None, true) => (i18n::t("tui_running"), Style::new().fg(WARN)),
         (None, false) => (i18n::t("tui_bar_global"), muted()),
-    };
+    }
+}
 
-    frame.render_widget(Paragraph::new(status_text).style(style), status);
+fn status_rows(text: &str, width: u16) -> usize {
+    let width = width.max(1) as usize;
+    let rows: usize = text.lines().map(|line| wrapped_rows(line, width)).sum();
+    rows.clamp(1, MAX_STATUS_ROWS)
+}
+
+fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
+    let [keys, status] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(area.height.saturating_sub(1)),
+    ])
+    .areas(area);
+
+    frame.render_widget(Paragraph::new(action_hints(app)).style(muted()), keys);
+
+    let (status_text, style) = status_line(app);
+    frame.render_widget(
+        Paragraph::new(status_text)
+            .style(style)
+            .wrap(Wrap { trim: false }),
+        status,
+    );
 }
 
 fn action_hints(app: &App) -> &'static str {

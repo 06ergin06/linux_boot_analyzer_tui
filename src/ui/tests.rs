@@ -898,3 +898,14 @@ fn analysis_and_info_scroll_limits_account_for_the_visible_rows() {
     let _ = render_to_string(&app, 80, 24);
     assert_eq!(app.info_max_scroll.get(), 10);
 }
+
+#[test]
+fn a_long_status_message_wraps_onto_several_rows() {
+    let mut app = loaded_app(Tab::Analysis);
+    app.message = Some(format!("{}TAIL-MARKER", "x".repeat(120)));
+    app.level = Level::Error;
+
+    let text = render_to_string(&app, 80, 24);
+
+    assert!(text.contains("TAIL-MARKER"), "{text}");
+}
