@@ -58,6 +58,7 @@ fn run(program: &str, args: &[&str]) -> Result<String, String> {
 fn command_error(program: &str, err: process::Error) -> String {
     match err {
         process::Error::TimedOut => i18n::fill(i18n::t("err_timeout"), &[program]),
+        process::Error::Cancelled => i18n::fill(i18n::t("err_cancelled"), &[program]),
         process::Error::Io(err) => i18n::fill(i18n::t("err_run"), &[program, &err.to_string()]),
     }
 }

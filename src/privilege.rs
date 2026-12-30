@@ -193,6 +193,7 @@ pub fn run(args: &[&str], password: &str) -> Result<String, String> {
     }
     .map_err(|err| match err {
         process::Error::TimedOut => i18n::fill(i18n::t("err_timeout"), &["sudo"]),
+        process::Error::Cancelled => i18n::fill(i18n::t("err_cancelled"), &["sudo"]),
         process::Error::Io(err) => i18n::fill(i18n::t("err_sudo"), &[&err.to_string()]),
     })?;
 

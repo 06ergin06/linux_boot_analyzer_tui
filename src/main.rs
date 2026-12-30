@@ -18,6 +18,7 @@ mod system;
 mod ui;
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::Duration;
@@ -29,6 +30,29 @@ const EVENT_POLL: Duration = Duration::from_millis(200);
 
 const NAME: &str = env!("CARGO_PKG_NAME");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const SIGHUP: i32 = 1;
+const SIGINT: i32 = 2;
+const SIGTERM: i32 = 15;
+
+static SIGNAL_QUIT: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "C" {
+    fn signal(signum: i32, handler: extern "C" fn(i32)) -> usize;
+}
+
+extern "C" fn request_quit(_: i32) {
+    SIGNAL_QUIT.store(true, Ordering::Relaxed);
+}
+
+fn install_signal_handlers() {
+    // SAFETY: the handler only stores into an atomic, which is signal-safe.
+    unsafe {
+        signal(SIGINT, request_quit);
+        signal(SIGTERM, request_quit);
+        signal(SIGHUP, request_quit);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cli {
@@ -102,6 +126,7 @@ fn main() -> io::Result<()> {
     let report_dir = parse_report_dir(&args);
 
     i18n::init();
+    install_signal_handlers();
 
     // `ratatui::run` switches the terminal into raw mode and the alternate
     // screen, and restores it afterwards even if the closure panics.
@@ -113,6 +138,11 @@ fn main() -> io::Result<()> {
         spawn_loader(&sender, generation);
 
         while !app.should_quit {
+            if SIGNAL_QUIT.load(Ordering::Relaxed) {
+                app.should_quit = true;
+                break;
+            }
+
             app.poll_data(&receiver);
             app.poll_command();
             terminal.draw(|frame| ui::render(frame, &app))?;
@@ -129,10 +159,15 @@ fn main() -> io::Result<()> {
                 clipboard::copy(&text);
             }
 
-            if event::poll(EVENT_POLL)?
-                && let Event::Key(key) = event::read()?
-            {
-                app.handle_key(key);
+            match event::poll(EVENT_POLL) {
+                Ok(true) => {
+                    if let Event::Key(key) = event::read()? {
+                        app.handle_key(key);
+                    }
+                }
+                Ok(false) => {}
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                Err(err) => return Err(err),
             }
 
             if app.reload_requested {
@@ -142,6 +177,8 @@ fn main() -> io::Result<()> {
             }
         }
 
+        process::request_shutdown();
+        process::wait_for_children(Duration::from_millis(500));
         Ok(())
     })
 }
@@ -166,6 +203,14 @@ mod tests {
         assert_eq!(parse_cli(args(&["--help"])), Cli::Help);
         assert_eq!(parse_cli(args(&["-V"])), Cli::Version);
         assert_eq!(parse_cli(args(&["--version"])), Cli::Version);
+    }
+
+    #[test]
+    fn the_signal_handler_requests_a_clean_quit() {
+        SIGNAL_QUIT.store(false, Ordering::Relaxed);
+        request_quit(SIGTERM);
+        assert!(SIGNAL_QUIT.load(Ordering::Relaxed));
+        SIGNAL_QUIT.store(false, Ordering::Relaxed);
     }
 
     #[test]

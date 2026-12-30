@@ -2,7 +2,10 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::process::CommandExt;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,14 +15,83 @@ unsafe extern "C" {
 }
 
 const SIGINT: i32 = 2;
+const SIGKILL: i32 = 9;
+const READER_GRACE: Duration = Duration::from_millis(500);
+
+// Set when the user quits: every in-flight command is killed instead of
+// continuing as an orphan after the interface is gone.
+static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+static ACTIVE_CHILDREN: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
     TimedOut,
+    Cancelled,
 }
 
-pub fn output(command: Command, input: Option<&str>, timeout: Duration) -> Result<Output, Error> {
+pub fn request_shutdown() {
+    SHUTDOWN.store(true, Ordering::SeqCst);
+}
+
+pub fn wait_for_children(timeout: Duration) {
+    let deadline = Instant::now() + timeout;
+    while ACTIVE_CHILDREN.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+struct ActiveChild;
+
+impl ActiveChild {
+    fn new() -> Self {
+        ACTIVE_CHILDREN.fetch_add(1, Ordering::SeqCst);
+        ActiveChild
+    }
+}
+
+impl Drop for ActiveChild {
+    fn drop(&mut self) {
+        ACTIVE_CHILDREN.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+struct PipeBuffer {
+    data: Mutex<Vec<u8>>,
+    done: AtomicBool,
+}
+
+impl PipeBuffer {
+    fn new() -> Arc<Self> {
+        Arc::new(PipeBuffer {
+            data: Mutex::new(Vec::new()),
+            done: AtomicBool::new(false),
+        })
+    }
+
+    fn snapshot(&self) -> Vec<u8> {
+        self.data
+            .lock()
+            .map(|data| data.clone())
+            .unwrap_or_default()
+    }
+
+    fn wait(&self, deadline: Instant) -> Vec<u8> {
+        while !self.done.load(Ordering::Acquire) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.snapshot()
+    }
+}
+
+pub fn output(
+    mut command: Command,
+    input: Option<&str>,
+    timeout: Duration,
+) -> Result<Output, Error> {
+    // A new process group lets a timeout or shutdown kill everything the
+    // command spawned, not just its direct child.
+    command.process_group(0);
     run(command, input, timeout, None)
 }
 
@@ -61,25 +133,34 @@ fn run(
         .stderr(Stdio::piped());
 
     let mut child = command.spawn().map_err(Error::Io)?;
+    let _active = ActiveChild::new();
     let stdin = child.stdin.take();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let stdout_reader = thread::spawn(move || read_pipe(stdout));
-    let stderr_reader = thread::spawn(move || read_pipe(stderr));
+    let stdout = spawn_reader(child.stdout.take());
+    let stderr = spawn_reader(child.stderr.take());
 
-    if let Some(text) = input
-        && let Some(mut stdin) = stdin
-        && let Err(err) = stdin.write_all(text.as_bytes())
-        && err.kind() != ErrorKind::BrokenPipe
-    {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(Error::Io(err));
-    }
+    let stdin_result = input.and_then(|text| {
+        stdin.map(|mut stdin| {
+            let bytes = text.as_bytes().to_vec();
+            let (sender, receiver) = mpsc::channel();
+            thread::spawn(move || {
+                let result = match stdin.write_all(&bytes) {
+                    Ok(()) => Ok(()),
+                    Err(err) if err.kind() == ErrorKind::BrokenPipe => Ok(()),
+                    Err(err) => Err(err),
+                };
+                let _ = sender.send(result);
+            });
+            receiver
+        })
+    });
 
     let deadline = Instant::now() + timeout;
     let mut cancelled = false;
     let status = loop {
+        if SHUTDOWN.load(Ordering::SeqCst) {
+            terminate(&mut child);
+            return Err(Error::Cancelled);
+        }
         if !cancelled
             && let Some(cancel) = cancel_on.as_deref_mut()
             && cancel(child.id())
@@ -93,21 +174,30 @@ fn run(
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
+                terminate(&mut child);
                 return Err(Error::TimedOut);
             }
             Ok(None) => thread::sleep(Duration::from_millis(10)),
             Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                terminate(&mut child);
                 return Err(Error::Io(err));
             }
         }
     };
 
-    let stdout = stdout_reader.join().unwrap_or_default();
-    let stderr = stderr_reader.join().unwrap_or_default();
+    if let Some(receiver) = stdin_result
+        && let Ok(Err(err)) = receiver.recv_timeout(READER_GRACE)
+    {
+        return Err(Error::Io(err));
+    }
+
+    // A grandchild that inherited the pipes can keep them open forever after
+    // the direct child exits; never block the caller past this grace period,
+    // and keep whatever was already read.
+    let reader_deadline = Instant::now() + READER_GRACE;
+    let stdout = stdout.wait(reader_deadline);
+    let stderr = stderr.wait(reader_deadline);
+
     Ok(Output {
         status,
         stdout,
@@ -115,12 +205,39 @@ fn run(
     })
 }
 
-fn read_pipe<R: Read>(pipe: Option<R>) -> Vec<u8> {
-    let mut buffer = Vec::new();
-    if let Some(mut pipe) = pipe {
-        let _ = pipe.read_to_end(&mut buffer);
-    }
+fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>) -> Arc<PipeBuffer> {
+    let buffer = PipeBuffer::new();
+    let thread_buffer = Arc::clone(&buffer);
+    thread::spawn(move || {
+        if let Some(mut pipe) = pipe {
+            let mut chunk = [0u8; 8192];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        if let Ok(mut data) = thread_buffer.data.lock() {
+                            data.extend_from_slice(&chunk[..count]);
+                        }
+                    }
+                    Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+        }
+        thread_buffer.done.store(true, Ordering::Release);
+    });
     buffer
+}
+
+fn terminate(child: &mut Child) {
+    let pid = child.id() as i32;
+    // output() puts the child in its own process group and output_detached()
+    // gives it a new session, so the group id equals the child pid.
+    unsafe {
+        kill(-pid, SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(test)]
@@ -148,6 +265,18 @@ mod tests {
             output(command, None, Duration::from_millis(50)).expect_err("sleep must time out");
 
         assert!(matches!(error, Error::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn a_grandchild_holding_the_pipe_does_not_block_the_result() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 5 & echo done"]);
+        let started = Instant::now();
+
+        let output = output(command, None, Duration::from_secs(10)).expect("command should finish");
+
+        assert!(String::from_utf8_lossy(&output.stdout).contains("done"));
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 
