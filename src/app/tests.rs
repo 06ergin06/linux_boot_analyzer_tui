@@ -1840,3 +1840,57 @@ fn analysis_lists_only_service_units() {
     assert!(!text.contains("dev-sda.device"), "{text}");
     assert!(!text.contains("systemd-sysext.socket"), "{text}");
 }
+
+#[test]
+fn restoring_a_backup_ignores_unknown_states() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([
+                ("b.service".to_string(), "unknown".to_string()),
+                ("a.service".to_string(), "enabled".to_string()),
+            ]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    match app.pending.as_ref() {
+        Some(Pending::RestoreBackup(plan)) => {
+            assert!(plan.disable.is_empty(), "{plan:?}");
+            assert!(plan.stop.is_empty(), "{plan:?}");
+            assert_eq!(plan.enable, ["a.service"]);
+            assert_eq!(plan.start, ["a.service"]);
+        }
+        _ => panic!("expected a restore plan"),
+    }
+}
+
+#[test]
+fn restoring_a_backup_disables_units_the_backup_marks_disabled() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([("b.service".to_string(), "disabled".to_string())]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    match app.pending.as_ref() {
+        Some(Pending::RestoreBackup(plan)) => {
+            assert_eq!(plan.disable, ["b.service"]);
+            assert_eq!(plan.stop, ["b.service"]);
+            assert!(plan.enable.is_empty(), "{plan:?}");
+        }
+        _ => panic!("expected a restore plan"),
+    }
+}

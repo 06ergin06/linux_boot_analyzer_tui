@@ -1458,9 +1458,12 @@ impl App {
             let Some((enabled, _, _)) = current.get(name.as_str()).copied() else {
                 continue;
             };
-            if profiles::is_enabled(state) && !profiles::is_enabled(enabled) {
+            // Only known states take part: a backup written while the
+            // enabled states were unreadable ("unknown") must not disable
+            // currently enabled units.
+            if profiles::is_enabled(state) && enabled == "disabled" {
                 enable.push(name.clone());
-            } else if !profiles::is_enabled(state) && profiles::is_enabled(enabled) {
+            } else if profiles::is_disabled(state) && profiles::is_enabled(enabled) {
                 disable.push(name.clone());
             }
         }

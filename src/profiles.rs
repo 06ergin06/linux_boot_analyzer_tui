@@ -99,6 +99,13 @@ pub fn is_enabled(state: &str) -> bool {
     state == "enabled" || state == "enabled-runtime"
 }
 
+pub fn is_disabled(state: &str) -> bool {
+    matches!(
+        state,
+        "disabled" | "static" | "indirect" | "masked" | "masked-runtime"
+    )
+}
+
 pub fn checklist(profile_id: &str) -> Vec<(bool, &'static str)> {
     let Some(profile) = data().profiles.get(profile_id) else {
         return Vec::new();
