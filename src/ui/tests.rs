@@ -834,3 +834,35 @@ fn list_errors_are_shown_instead_of_the_empty_state() {
     assert!(text.contains("profiles read failed"), "{text}");
     assert!(!text.contains("No custom profiles found"), "{text}");
 }
+
+#[test]
+fn a_service_without_a_kb_entry_shows_its_systemd_description() {
+    let service = Service {
+        name: "unknown.service".to_string(),
+        active: "inactive".to_string(),
+        sub: "dead".to_string(),
+        description: "Some systemd description".to_string(),
+        enabled: "disabled".to_string(),
+    };
+
+    let lines = service_detail_lines_with(Some(&service), None);
+    let text: Vec<String> = lines
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        })
+        .collect();
+
+    assert!(
+        text.iter().any(|line| line == "Some systemd description"),
+        "{text:?}"
+    );
+    assert!(
+        text.iter()
+            .any(|line| line.contains("No knowledge-base entry")),
+        "{text:?}"
+    );
+}

@@ -409,10 +409,15 @@ fn service_detail_lines_with<'a>(
             Line::from(entry.description()),
             Line::from(entry.suggestion_text()).style(muted()),
         ],
-        (Some(service), None) => vec![
-            Line::from(service.name.as_str()).bold(),
-            Line::from(i18n::t("tui_no_kb_entry")).style(muted()),
-        ],
+        (Some(service), None) => {
+            let mut lines = vec![Line::from(service.name.as_str()).bold()];
+            if !service.description.is_empty() {
+                lines.push(Line::from(""));
+                lines.push(Line::from(service.description.as_str()));
+            }
+            lines.push(Line::from(i18n::t("tui_no_kb_entry")).style(muted()));
+            lines
+        }
         _ => vec![Line::from(i18n::t("tui_no_service_selected")).style(muted())],
     }
 }
