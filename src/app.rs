@@ -572,7 +572,7 @@ impl App {
         rules
             .filter(|(_, action)| action.as_str() == "disable")
             .filter_map(|(name, _)| {
-                let (enabled, _) = states.get(name.as_str()).copied()?;
+                let (enabled, _, _) = states.get(name.as_str()).copied()?;
                 if !profiles::is_enabled(enabled) {
                     return None;
                 }
@@ -587,7 +587,7 @@ impl App {
         self.clipboard.take()
     }
 
-    fn current_states(&self) -> HashMap<&str, (&str, &str)> {
+    fn current_states(&self) -> HashMap<&str, (&str, &str, &str)> {
         self.services()
             .map(|services| {
                 services
@@ -595,7 +595,11 @@ impl App {
                     .map(|service| {
                         (
                             service.name.as_str(),
-                            (service.enabled.as_str(), service.active.as_str()),
+                            (
+                                service.enabled.as_str(),
+                                service.active.as_str(),
+                                service.sub.as_str(),
+                            ),
                         )
                     })
                     .collect()
@@ -608,27 +612,29 @@ impl App {
         let mut plan = profiles::Plan::default();
 
         for name in enable {
-            let (enabled, active) = current
-                .get(name.as_str())
-                .copied()
-                .unwrap_or(("unknown", "unknown"));
-            if !profiles::is_enabled(enabled) {
+            let Some((enabled, active, sub)) = current.get(name.as_str()).copied() else {
+                continue;
+            };
+            let locked = is_locked_enabled_state(enabled);
+            let masked = is_masked_state(enabled, sub);
+            if !locked && !profiles::is_enabled(enabled) {
                 plan.enable.push(name.clone());
             }
-            if active != "active" {
+            if !masked && active != "active" {
                 plan.start.push(name.clone());
             }
         }
 
         for name in disable {
-            let (enabled, active) = current
-                .get(name.as_str())
-                .copied()
-                .unwrap_or(("unknown", "unknown"));
-            if profiles::is_enabled(enabled) {
+            let Some((enabled, active, sub)) = current.get(name.as_str()).copied() else {
+                continue;
+            };
+            let locked = is_locked_enabled_state(enabled);
+            let masked = is_masked_state(enabled, sub);
+            if !locked && profiles::is_enabled(enabled) {
                 plan.disable.push(name.clone());
             }
-            if active == "active" {
+            if !masked && active == "active" {
                 plan.stop.push(name.clone());
             }
         }
@@ -1317,7 +1323,7 @@ impl App {
         let mut enable = Vec::new();
         let mut disable = Vec::new();
         for (name, state) in &backup.services {
-            let Some((enabled, _)) = current.get(name.as_str()).copied() else {
+            let Some((enabled, _, _)) = current.get(name.as_str()).copied() else {
                 continue;
             };
             if profiles::is_enabled(state) && !profiles::is_enabled(enabled) {
@@ -1626,10 +1632,18 @@ fn labelled(label: &str, value: &str) -> String {
     format!("  {label:<16} {value}")
 }
 
+fn is_masked_state(enabled: &str, sub: &str) -> bool {
+    enabled == "masked" || sub == "masked"
+}
+
+fn is_locked_enabled_state(enabled: &str) -> bool {
+    matches!(enabled, "static" | "indirect" | "masked" | "generated")
+}
+
 fn available_actions_for(service: &Service) -> Vec<Action> {
     let enabled = service.enabled.as_str();
-    let masked = service.sub == "masked" || enabled == "masked";
-    let locked = matches!(enabled, "static" | "indirect" | "masked" | "generated");
+    let masked = is_masked_state(enabled, &service.sub);
+    let locked = is_locked_enabled_state(enabled);
     let transitioning = matches!(service.active.as_str(), "activating" | "deactivating");
 
     Action::ALL

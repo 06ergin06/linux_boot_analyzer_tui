@@ -1180,6 +1180,32 @@ fn help_opens_in_the_info_pane() {
 }
 
 #[test]
+fn profile_plan_skips_missing_and_locked_units() {
+    let mut app = app_with_services();
+    add_service_with(&mut app, "masked.service", "inactive", "dead", "masked");
+    add_service_with(&mut app, "static.service", "active", "exited", "static");
+
+    let enable = vec![
+        "missing.service".to_string(),
+        "masked.service".to_string(),
+        "static.service".to_string(),
+    ];
+    let disable = vec![
+        "missing.service".to_string(),
+        "masked.service".to_string(),
+        "static.service".to_string(),
+        "b.service".to_string(),
+    ];
+
+    let plan = app.build_plan(&enable, &disable);
+
+    assert!(plan.enable.is_empty(), "{plan:?}");
+    assert!(plan.start.is_empty(), "{plan:?}");
+    assert_eq!(plan.disable, ["b.service"]);
+    assert_eq!(plan.stop, ["static.service", "b.service"]);
+}
+
+#[test]
 fn plan_ignores_services_already_in_the_wanted_state() {
     let mut app = app_with_services();
 
