@@ -13,8 +13,6 @@ const PROFILES_JSON: &str = include_str!("../assets/profiles_data.json");
 pub struct Profile {
     pub name_tr: String,
     pub name_en: String,
-    #[allow(dead_code)]
-    pub icon: String,
     pub description_tr: String,
     pub description_en: String,
     pub services: HashMap<String, String>,

@@ -812,11 +812,6 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "Reverse dependencies: {}",
         "Ters bağımlılıklar: {}",
     ),
-    (
-        "tui_disabled_count",
-        "Disabled {} service(s).",
-        "{} servis kapatıldı.",
-    ),
     ("err_run", "could not run {}: {}", "{} çalıştırılamadı: {}"),
     ("err_exit", "{} exited with an error", "{} hata verdi"),
     ("err_timeout", "{} timed out", "{} zaman aşımına uğradı"),
@@ -866,30 +861,6 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "err_sudo",
         "could not run sudo: {}",
         "sudo çalıştırılamadı: {}",
-    ),
-    ("err_sudo_failed", "sudo failed: {}", "sudo başarısız: {}"),
-    (
-        "err_sudo_password",
-        "could not send the password to sudo: {}",
-        "parola sudo'ya gönderilemedi: {}",
-    ),
-    ("prof_min_name", "Minimum Services", "Minimum Servis Modu"),
-    (
-        "prof_min_desc",
-        "To boot the system as fast and lightweight as possible. Disables all additional services except network and basic system security. Saves laptop battery.",
-        "Sistemi en hızlı ve hafif şekilde başlatmak için. Ağ ve temel sistem güvenliği dışındaki tüm ek servisler kapatılır. Pil tasarrufu sağlar.",
-    ),
-    ("prof_dev_name", "Developer Mode", "Yazılımcı Modu"),
-    (
-        "prof_dev_desc",
-        "Designed for software developers. Docker, SSH, and database services are automatically enabled. Unnecessary services like printers are disabled.",
-        "Yazılım geliştiriciler için hazırlandı. Docker, SSH ve veritabanı servisleri otomatik olarak etkinleştirilir. Yazıcı gibi gereksiz servisler kapatılır.",
-    ),
-    ("prof_office_name", "Office Mode", "Ofis Modu"),
-    (
-        "prof_office_desc",
-        "Ideal settings for office tasks and daily use. Printer, Bluetooth, and network services remain enabled.",
-        "Ofis işleri ve günlük kullanım için ideal ayarlar. Yazıcı, bluetooth ve ağ servisleri açık kalır.",
     ),
     ("tahmini_saving", "Estimated Savings", "Tahmini Kazanç"),
     (
@@ -963,10 +934,7 @@ mod tests {
     fn translations_resolve_in_both_languages() {
         assert_eq!(translation(Lang::En, "tab_services"), "Services");
         assert_eq!(translation(Lang::Tr, "tab_services"), "Servisler");
-        assert_eq!(
-            translation(Lang::Tr, "prof_min_name"),
-            "Minimum Servis Modu"
-        );
+        assert_eq!(translation(Lang::Tr, "tab_profiles"), "Profiller");
     }
 
     #[test]
