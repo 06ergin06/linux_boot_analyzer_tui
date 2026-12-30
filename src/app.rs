@@ -8,6 +8,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::autostart::{self, AutostartEntry};
 use crate::backups::{self, Backup};
+use crate::config;
 use crate::custom_profiles::{self, CustomProfile};
 use crate::filters::{ServiceTypeFilter, ServiceView, SortBy, StatusFilter};
 use crate::i18n;
@@ -136,6 +137,7 @@ enum CommandOutcome {
 pub struct App {
     pub tab: Tab,
     pub should_quit: bool,
+    pub report_dir: Option<PathBuf>,
     pub data: Option<SystemData>,
     pub selected: usize,
     pub autostart_selected: usize,
@@ -183,6 +185,7 @@ impl App {
         Self {
             tab: Tab::Analysis,
             should_quit: false,
+            report_dir: None,
             data: None,
             selected: 0,
             autostart_selected: 0,
@@ -672,7 +675,28 @@ impl App {
         if self.tab != Tab::Analysis {
             return;
         }
-        self.write_report(&report_path());
+        let dir = match &self.report_dir {
+            Some(dir) => dir.clone(),
+            None => match config::reports_dir() {
+                Some(dir) => dir,
+                None => {
+                    self.clipboard = Some(self.report());
+                    self.notify(i18n::t("tui_report_no_dir").to_string(), Level::Error);
+                    return;
+                }
+            },
+        };
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            self.clipboard = Some(self.report());
+            let text = i18n::fill(
+                i18n::t("tui_report_failed"),
+                &[&dir.display().to_string(), &err.to_string()],
+            );
+            self.notify(text, Level::Error);
+            return;
+        }
+        let path = report_path_in(&dir);
+        self.write_report(&path);
     }
 
     fn write_report(&mut self, path: &str) {
@@ -1669,11 +1693,17 @@ fn available_actions_for(service: &Service) -> Vec<Action> {
         .collect()
 }
 
-fn report_path() -> String {
+fn report_path_in(dir: &std::path::Path) -> String {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());
-    format!("boot-report-{seconds}.txt")
+    let mut path = dir.join(format!("boot-report-{seconds}.txt"));
+    let mut counter = 1;
+    while path.exists() {
+        path = dir.join(format!("boot-report-{seconds}-{counter}.txt"));
+        counter += 1;
+    }
+    path.display().to_string()
 }
 
 fn parse_delay(input: &str) -> Option<u32> {

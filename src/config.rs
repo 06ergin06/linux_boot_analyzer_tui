@@ -28,6 +28,27 @@ pub fn autostart_dir() -> Option<PathBuf> {
     base_dir().map(|base| base.join("autostart"))
 }
 
+pub fn state_dir() -> Option<PathBuf> {
+    state_dir_from(
+        std::env::var_os("XDG_STATE_HOME").as_deref(),
+        std::env::home_dir(),
+    )
+}
+
+fn state_dir_from(xdg: Option<&OsStr>, home: Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(xdg) = xdg {
+        let path = PathBuf::from(xdg);
+        if !path.as_os_str().is_empty() && path.is_absolute() {
+            return Some(path);
+        }
+    }
+    home.map(|home| home.join(".local/state"))
+}
+
+pub fn reports_dir() -> Option<PathBuf> {
+    state_dir().map(|base| base.join("linux-boot-analyzer-tui").join("reports"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,5 +77,24 @@ mod tests {
     #[test]
     fn missing_home_and_xdg_yields_none() {
         assert_eq!(base_dir_from(None, None), None);
+    }
+
+    #[test]
+    fn state_dir_prefers_an_absolute_xdg_state_home() {
+        assert_eq!(
+            state_dir_from(
+                Some(OsStr::new("/tmp/state")),
+                Some(PathBuf::from("/home/user"))
+            ),
+            Some(PathBuf::from("/tmp/state"))
+        );
+        assert_eq!(
+            state_dir_from(
+                Some(OsStr::new("relative")),
+                Some(PathBuf::from("/home/user"))
+            ),
+            Some(PathBuf::from("/home/user/.local/state"))
+        );
+        assert_eq!(state_dir_from(None, None), None);
     }
 }

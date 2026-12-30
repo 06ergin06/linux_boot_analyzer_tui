@@ -458,6 +458,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "{} yazılamadı: {} (rapor yine de panoya kopyalandı)",
     ),
     (
+        "tui_report_no_dir",
+        "Could not find a directory for the report (report copied to the clipboard)",
+        "Rapor için dizin bulunamadı (rapor yine de panoya kopyalandı)",
+    ),
+    (
         "tui_profile_matches",
         "The profile already matches the system.",
         "Profil zaten sistemle uyumlu.",

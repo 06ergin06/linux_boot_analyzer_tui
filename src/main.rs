@@ -57,11 +57,25 @@ fn print_help() {
     println!("Usage: {NAME} [OPTION]");
     println!();
     println!("Options:");
-    println!("  -h, --help     print this help and exit");
-    println!("  -V, --version  print the version and exit");
+    println!("  -h, --help              print this help and exit");
+    println!("  -V, --version           print the version and exit");
+    println!("  --report-dir <DIR>     directory the 'w' report is written to");
     println!();
     println!("Without an option the interface starts. It is driven by the keyboard,");
     println!("so there is nothing else to pass in; press ? inside it for the key list.");
+}
+
+fn parse_report_dir(args: &[String]) -> Option<std::path::PathBuf> {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--report-dir" {
+            return iter.next().map(std::path::PathBuf::from);
+        }
+        if let Some(value) = arg.strip_prefix("--report-dir=") {
+            return Some(std::path::PathBuf::from(value));
+        }
+    }
+    None
 }
 
 fn spawn_loader(sender: &Sender<SystemData>) {
@@ -72,7 +86,8 @@ fn spawn_loader(sender: &Sender<SystemData>) {
 }
 
 fn main() -> io::Result<()> {
-    match parse_cli(std::env::args().skip(1)) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match parse_cli(args.iter().cloned()) {
         Cli::Help => {
             print_help();
             return Ok(());
@@ -83,6 +98,7 @@ fn main() -> io::Result<()> {
         }
         Cli::Run => {}
     }
+    let report_dir = parse_report_dir(&args);
 
     i18n::init();
 
@@ -93,6 +109,7 @@ fn main() -> io::Result<()> {
         spawn_loader(&sender);
 
         let mut app = App::new();
+        app.report_dir = report_dir.clone();
 
         while !app.should_quit {
             app.poll_data(&receiver);
@@ -147,5 +164,21 @@ mod tests {
         assert_eq!(parse_cli(args(&["--help"])), Cli::Help);
         assert_eq!(parse_cli(args(&["-V"])), Cli::Version);
         assert_eq!(parse_cli(args(&["--version"])), Cli::Version);
+    }
+
+    #[test]
+    fn report_dir_accepts_both_argument_forms() {
+        let separated = vec!["--report-dir".to_string(), "/tmp/reports".to_string()];
+        let joined = vec!["--report-dir=/tmp/reports".to_string()];
+
+        assert_eq!(
+            parse_report_dir(&separated),
+            Some(std::path::PathBuf::from("/tmp/reports"))
+        );
+        assert_eq!(
+            parse_report_dir(&joined),
+            Some(std::path::PathBuf::from("/tmp/reports"))
+        );
+        assert_eq!(parse_report_dir(&[]), None);
     }
 }

@@ -844,6 +844,9 @@ fn quick_optimize_says_so_when_nothing_is_optimizable() {
 fn export_report_writes_a_file_and_copies_it() {
     let mut app = app_with_services();
     app.tab = Tab::Analysis;
+    let dir = std::env::temp_dir().join("opencode-report-test");
+    let _ = std::fs::remove_dir_all(&dir);
+    app.report_dir = Some(dir.clone());
 
     app.handle_key(press(KeyCode::Char('w')));
 
@@ -861,6 +864,26 @@ fn export_report_writes_a_file_and_copies_it() {
 
     assert_eq!(app.take_clipboard().as_deref(), Some(contents.as_str()));
     assert!(app.take_clipboard().is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn export_report_does_not_overwrite_an_existing_report() {
+    let mut app = app_with_services();
+    app.tab = Tab::Analysis;
+    let dir = std::env::temp_dir().join("opencode-report-unique");
+    let _ = std::fs::remove_dir_all(&dir);
+    app.report_dir = Some(dir.clone());
+
+    app.handle_key(press(KeyCode::Char('w')));
+    let first = app.message.clone().unwrap_or_default();
+    app.handle_key(press(KeyCode::Char('w')));
+    let second = app.message.clone().unwrap_or_default();
+
+    assert_ne!(first, second);
+    let files = std::fs::read_dir(&dir).expect("report dir").count();
+    assert_eq!(files, 2);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
