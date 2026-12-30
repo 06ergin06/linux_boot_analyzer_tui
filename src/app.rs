@@ -1119,11 +1119,7 @@ impl App {
             return;
         };
 
-        if needs_password_prompt(
-            pending.needs_password(),
-            self.password.is_some(),
-            self.has_cached_credentials(),
-        ) {
+        if pending.needs_password() && self.password.is_none() && !self.has_cached_credentials() {
             self.password_input.clear();
             self.overlay = Overlay::Password;
             return;
@@ -1764,14 +1760,6 @@ fn execute_pending(pending: Pending, password: &str) -> CommandOutcome {
 
 fn ctrl_c(key: KeyEvent) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')
-}
-
-fn needs_password_prompt(
-    needs_password: bool,
-    has_password: bool,
-    cached_credentials: bool,
-) -> bool {
-    needs_password && !has_password && !cached_credentials
 }
 
 fn labelled(label: &str, value: &str) -> String {

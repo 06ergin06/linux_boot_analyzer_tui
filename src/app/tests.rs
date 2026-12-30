@@ -1737,12 +1737,39 @@ fn a_blame_error_replaces_the_optimal_system_message() {
     assert!(app.optimizable_services().is_empty());
 }
 
+static CACHED_CREDENTIAL_CHECKS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+fn counting_cached_credentials() -> bool {
+    CACHED_CREDENTIAL_CHECKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    false
+}
+
 #[test]
-fn cached_sudo_credentials_skip_the_password_prompt() {
-    assert!(needs_password_prompt(true, false, false));
-    assert!(!needs_password_prompt(true, false, true));
-    assert!(!needs_password_prompt(true, true, false));
-    assert!(!needs_password_prompt(false, false, false));
+fn cached_sudo_credentials_are_only_checked_for_password_prompts() {
+    let mut app = app_with_services();
+    app.cached_credentials = counting_cached_credentials;
+    CACHED_CREDENTIAL_CHECKS.store(0, std::sync::atomic::Ordering::SeqCst);
+    app.running = true;
+
+    app.pending = Some(Pending::RemoveBackup {
+        name: "x".to_string(),
+        path: PathBuf::from("/tmp/x.json"),
+    });
+    app.run_pending();
+    assert_eq!(
+        CACHED_CREDENTIAL_CHECKS.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+
+    app.running = false;
+    app.pending = Some(Pending::Action(Action::Disable, "b.service".to_string()));
+    app.run_pending();
+    assert_eq!(
+        CACHED_CREDENTIAL_CHECKS.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert_eq!(app.overlay, Overlay::Password);
 }
 
 #[test]
