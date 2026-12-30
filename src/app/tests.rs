@@ -2036,3 +2036,70 @@ fn cancelling_the_password_prompt_clears_the_typed_input() {
     assert!(app.pending.is_none());
     assert!(app.password_input.is_empty());
 }
+
+#[test]
+fn device_units_cannot_open_journal_or_dependencies() {
+    let mut app = app_with_services();
+    add_device(&mut app);
+    app.view = ServiceView::Devices;
+    select_service_named(&mut app, "dev-sda.device");
+
+    app.handle_key(press(KeyCode::Char('l')));
+    assert!(!app.running);
+    assert!(app.info.is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Device units cannot be managed from here.")
+    );
+
+    app.clear_message();
+    app.handle_key(press(KeyCode::Char('d')));
+    assert!(!app.running);
+    assert!(app.info.is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Device units cannot be managed from here.")
+    );
+}
+
+#[test]
+fn an_invalid_autostart_form_stays_open() {
+    let mut app = app_with_services();
+    app.tab = Tab::Autostart;
+    app.handle_key(press(KeyCode::Char('n')));
+    assert_eq!(app.overlay, Overlay::Form);
+
+    app.handle_key(press(KeyCode::Enter));
+
+    assert_eq!(app.overlay, Overlay::Form);
+    assert_eq!(app.message.as_deref(), Some("A name is required."));
+}
+
+#[test]
+fn typing_a_delay_above_the_maximum_is_rejected() {
+    let mut app = app_with_services();
+    app.tab = Tab::Autostart;
+    app.handle_key(press(KeyCode::Char('d')));
+
+    for key in typed("999") {
+        app.handle_key(key);
+    }
+
+    assert_eq!(app.delay_input, "99");
+}
+
+#[test]
+fn unknown_boot_stages_keep_their_own_label() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.boot = Ok(BootSummary {
+            total: "18.9s".to_string(),
+            detail: "Startup finished in 3.1s (hypervisor) + 12.0s (userspace) = 15.1s".to_string(),
+        });
+    }
+
+    let text = app.analysis_lines().join("\n");
+
+    assert!(text.contains("hypervisor: 3.1s"), "{text}");
+    assert!(!text.contains("comp_hypervisor"), "{text}");
+}

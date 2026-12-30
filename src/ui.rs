@@ -557,7 +557,10 @@ fn autostart_detail_lines(entry: Option<&AutostartEntry>) -> Vec<Line<'_>> {
             detail_line(i18n::t("komut"), &entry.exec),
             Line::from(vec![
                 Span::styled(format!("{}: ", i18n::t("delay")), muted()),
-                Span::styled(format!("{}s", entry.delay), delay_style(entry.delay)),
+                Span::styled(
+                    format!("{}{}", entry.delay, i18n::t("tui_second")),
+                    delay_style(entry.delay),
+                ),
                 Span::raw("    "),
                 Span::styled(format!("{}: ", i18n::t("state")), muted()),
                 Span::styled(enabled_label(entry.enabled), enabled_style(entry.enabled)),
@@ -975,10 +978,11 @@ fn savings_style(seconds: f64) -> Style {
 }
 
 fn savings_line(seconds: f64) -> String {
+    let unit = i18n::t("tui_second");
     if seconds > 0.05 {
-        format!("{}: ~{seconds:.1}s", i18n::t("tahmini_saving"))
+        format!("{}: ~{seconds:.1}{unit}", i18n::t("tahmini_saving"))
     } else {
-        format!("{}: < 0.1s", i18n::t("tahmini_saving"))
+        format!("{}: < 0.1{unit}", i18n::t("tahmini_saving"))
     }
 }
 
@@ -1168,7 +1172,7 @@ fn render_password(frame: &mut Frame, app: &App) {
 fn render_delay(frame: &mut Frame, app: &App) {
     let lines = vec![
         Line::from(i18n::t("tui_delay_prompt")),
-        Line::from(format!("{}s", app.delay_input)).bold(),
+        Line::from(format!("{}{}", app.delay_input, i18n::t("tui_second"))).bold(),
         Line::from(""),
         Line::from(i18n::t("tui_delay_keys")).style(muted()),
     ];

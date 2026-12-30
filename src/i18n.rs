@@ -73,6 +73,10 @@ pub fn t(key: &str) -> &str {
     translation(lang(), key)
 }
 
+pub fn has(key: &str) -> bool {
+    TABLE.contains_key(key)
+}
+
 pub fn fill(template: &str, values: &[&str]) -> String {
     let mut text = String::with_capacity(template.len());
     let mut rest = template;
@@ -584,8 +588,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_info",
-        "Up/Down or j/k: scroll    PageUp/PageDown: page    Esc: close",
-        "Yukarı/Aşağı veya j/k: kaydır    PgUp/PgDn: sayfa    Esc: kapat",
+        "Up/Down or j/k: scroll    PageUp/PageDown: page    Esc/q: close",
+        "Yukarı/Aşağı veya j/k: kaydır    PgUp/PgDn: sayfa    Esc/q: kapat",
     ),
     (
         "tui_bar_analysis",
@@ -594,8 +598,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_services",
-        "Enter: actions    v: unit type    d/D: dependencies    l: journal  J/K: scroll",
-        "Enter: işlemler    v: birim türü    d/D: bağımlılıklar    l: günlük  J/K: kaydır",
+        "Enter/a: actions   v: unit type   d/D: dependencies   l: journal  J/K: scroll",
+        "Enter/a: işlemler   v: birim türü   d/D: bağımlılıklar   l: günlük  J/K: kaydır",
     ),
     (
         "tui_bar_autostart",
@@ -604,8 +608,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_profiles",
-        "Enter: apply    n: new    x: delete    b: restore point  J/K: scroll",
-        "Enter: uygula    n: yeni    x: sil    b: geri dönüş noktası  J/K: kaydır",
+        "Enter/a: apply    n: new    x: delete    b: restore point  J/K: scroll",
+        "Enter/a: uygula    n: yeni    x: sil    b: geri dönüş noktası  J/K: kaydır",
     ),
     (
         "tui_bar_backups",
@@ -614,8 +618,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_global",
-        "q / Ctrl-C: quit    Tab: tab    ↑/↓: move    ?: help    L: language",
-        "q / Ctrl-C: çık    Tab: sekme    ↑/↓: gez    ?: yardım    L: dil",
+        "q/Esc/Ctrl-C: quit    Tab: tab    ↑/↓: move    ?: help    L: language",
+        "q/Esc/Ctrl-C: çık    Tab: sekme    ↑/↓: gez    ?: yardım    L: dil",
     ),
     ("tui_help_navigation", "Navigation", "Gezinme"),
     (
@@ -635,8 +639,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_help_move",
-        "  Up / Down        move in a list, scroll a page",
-        "  Yukarı / Aşağı   listede gez, sayfayı kaydır",
+        "  Up / Down        move in a list, scroll one line",
+        "  Yukarı / Aşağı   listede gez, bir satır kaydır",
     ),
     (
         "tui_help_page",
@@ -647,6 +651,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "tui_help_language",
         "  L                choose the language",
         "  L                dili seç",
+    ),
+    (
+        "tui_help_info",
+        "  Info panes       j/k or Up/Down scroll, PgUp/PgDn page, g/G top/end, Esc/q close",
+        "  Bilgi panelleri  j/k veya Yukarı/Aşağı kaydır, PgUp/PgDn sayfa, g/G baş/son, Esc/q kapat",
     ),
     ("tui_help_services", "Services", "Servisler"),
     (
@@ -740,8 +749,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_help_restore",
-        "  d / x            restore / delete the selected backup",
-        "  d / x            seçili geri dönüş noktasını geri yükle / sil",
+        "  Enter/a or d / x  restore / delete the selected backup",
+        "  Enter/a veya d / x  seçili geri dönüş noktasını geri yükle / sil",
     ),
     (
         "tui_help_reload",
@@ -798,8 +807,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tui_sudo_password", "sudo password:", "sudo şifresi:"),
     (
         "tui_info_hint",
-        "Esc: close, j/k: scroll",
-        "Esc: kapat, j/k: kaydır",
+        "Esc/q: close, j/k: scroll, PgUp/PgDn: page, g/G: top/end",
+        "Esc/q: kapat, j/k: kaydır, PgUp/PgDn: sayfa, g/G: baş/son",
     ),
     ("tui_title_log", "Log: {}", "Günlük: {}"),
     (
@@ -1042,6 +1051,12 @@ mod tests {
             Lang::Tr
         );
         assert_eq!(detect_language_from(None, None, None), Lang::En);
+    }
+
+    #[test]
+    fn known_keys_can_be_checked() {
+        assert!(has("tab_services"));
+        assert!(!has("does_not_exist"));
     }
 
     #[test]

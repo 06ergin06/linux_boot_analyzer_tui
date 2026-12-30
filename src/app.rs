@@ -512,7 +512,12 @@ impl App {
                     // translation for each of them (comp_firmware, comp_kernel,
                     // ...) and returns an unknown label unchanged.
                     let key = format!("comp_{}", stage.label.to_lowercase());
-                    lines.push(format!("    {}: {}", i18n::t(&key), stage.time));
+                    let label = if i18n::has(&key) {
+                        i18n::t(&key)
+                    } else {
+                        stage.label.as_str()
+                    };
+                    lines.push(format!("    {label}: {}", stage.time));
                 }
             }
             Err(err) => lines.push(format!("  {err}")),
@@ -963,6 +968,13 @@ impl App {
         if self.tab != Tab::Services {
             return;
         }
+        if !self.view.is_manageable() {
+            self.notify(
+                i18n::t("tui_device_not_manageable").to_string(),
+                Level::Info,
+            );
+            return;
+        }
         let Some(unit) = self.selected_service().map(|service| service.name.clone()) else {
             return;
         };
@@ -989,6 +1001,13 @@ impl App {
 
     fn show_dependencies(&mut self, reverse: bool) {
         if self.tab != Tab::Services {
+            return;
+        }
+        if !self.view.is_manageable() {
+            self.notify(
+                i18n::t("tui_device_not_manageable").to_string(),
+                Level::Info,
+            );
             return;
         }
         let Some(unit) = self.selected_service().map(|service| service.name.clone()) else {
@@ -1215,7 +1234,14 @@ impl App {
                     self.delay_input.clear();
                     self.delay_replace = false;
                 }
-                self.delay_input.push(digit);
+                let mut candidate = self.delay_input.clone();
+                candidate.push(digit);
+                if candidate
+                    .parse::<u32>()
+                    .is_ok_and(|value| value <= MAX_DELAY)
+                {
+                    self.delay_input = candidate;
+                }
             }
             _ => {}
         }
@@ -1294,7 +1320,6 @@ impl App {
     fn submit_form(&mut self) {
         let name = self.form_values.first().cloned().unwrap_or_default();
         let command = self.form_values.get(1).cloned().unwrap_or_default();
-        self.overlay = Overlay::None;
 
         if name.trim().is_empty() {
             self.notify(i18n::t("tui_name_required").to_string(), Level::Error);
@@ -1305,6 +1330,7 @@ impl App {
             return;
         }
 
+        self.overlay = Overlay::None;
         self.perform(Pending::AddAutostart { name, command });
     }
 
@@ -1552,6 +1578,7 @@ impl App {
             "tui_help_move",
             "tui_help_page",
             "tui_help_language",
+            "tui_help_info",
             "",
             "tui_help_services",
             "tui_help_view",

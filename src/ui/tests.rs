@@ -400,7 +400,7 @@ fn action_bar_shows_the_keys_for_the_active_tab() {
     assert!(analysis.contains("w: report"));
 
     let services = render_to_string(&loaded_app(Tab::Services), 120, 24);
-    assert!(services.contains("Enter: actions"));
+    assert!(services.contains("Enter/a: actions"));
     assert!(services.contains("v: unit type"));
     assert!(services.contains("J/K: scroll"));
 

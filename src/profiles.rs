@@ -117,7 +117,11 @@ pub fn checklist_of<'a>(
     services: impl Iterator<Item = (&'a String, &'a String)>,
 ) -> Vec<(bool, &'a str)> {
     let mut items: Vec<(bool, &'a str)> = services
-        .map(|(name, action)| (action == "enable", friendly_name(name)))
+        .filter_map(|(name, action)| match action.as_str() {
+            "enable" => Some((true, friendly_name(name))),
+            "disable" => Some((false, friendly_name(name))),
+            _ => None,
+        })
         .collect();
 
     items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
@@ -290,5 +294,21 @@ mod tests {
     #[test]
     fn unknown_profile_has_an_empty_checklist() {
         assert!(checklist("does-not-exist").is_empty());
+    }
+
+    #[test]
+    fn checklist_skips_unknown_actions() {
+        let services = [
+            ("cups.service".to_string(), "enable".to_string()),
+            ("ssh.service".to_string(), "disable".to_string()),
+            ("mystery.service".to_string(), "unmask".to_string()),
+        ];
+        let items = checklist_of(services.iter().map(|(name, action)| (name, action)));
+
+        assert_eq!(items.len(), 2);
+        assert!(
+            items.iter().all(|(_, label)| *label != "mystery.service"),
+            "{items:?}"
+        );
     }
 }
