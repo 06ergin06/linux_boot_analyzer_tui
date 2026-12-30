@@ -270,32 +270,64 @@ fn merge_services(units: &str, mut file_states: HashMap<String, String>) -> Vec<
     services
 }
 
-pub fn journal(unit: &str, lines: usize) -> Result<String, String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JournalError {
+    PermissionDenied(String),
+    Other(String),
+}
+
+impl JournalError {
+    pub fn message(&self) -> &str {
+        match self {
+            JournalError::PermissionDenied(message) | JournalError::Other(message) => message,
+        }
+    }
+}
+
+fn journal_error(success: bool, stderr: &str) -> Option<JournalError> {
+    let lower = stderr.to_lowercase();
+    // Without journal read access journalctl can still exit 0 while only
+    // writing this hint to stderr; ask for the password in that case too.
+    let permission = [
+        "no journal files were opened",
+        "insufficient permissions",
+        "permission denied",
+        "access denied",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle));
+
+    if success && !permission {
+        return None;
+    }
+
+    let message = if stderr.trim().is_empty() {
+        i18n::fill(i18n::t("err_exit"), &["journalctl"])
+    } else {
+        stderr.trim().to_string()
+    };
+    if permission {
+        Some(JournalError::PermissionDenied(message))
+    } else {
+        Some(JournalError::Other(message))
+    }
+}
+
+pub fn journal(unit: &str, lines: usize) -> Result<String, JournalError> {
     let count = lines.to_string();
     let mut command = Command::new("journalctl");
     command
         .args(["-u", unit, "--no-pager", "-n", count.as_str()])
         .env("LC_ALL", "C");
     let output = process::output(command, None, COMMAND_TIMEOUT)
-        .map_err(|err| command_error("journalctl", err))?;
+        .map_err(|err| JournalError::Other(command_error("journalctl", err)))?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let lower = stderr.to_lowercase();
 
-    // Without journal read access journalctl can still exit 0 while only
-    // writing this hint to stderr; ask for the password in that case too.
-    if !output.status.success()
-        || lower.contains("no journal files were opened")
-        || lower.contains("insufficient permissions")
-    {
-        let message = stderr.trim();
-        if !message.is_empty() {
-            return Err(message.to_string());
-        }
-        return Err(i18n::fill(i18n::t("err_exit"), &["journalctl"]));
+    match journal_error(output.status.success(), &stderr) {
+        Some(error) => Err(error),
+        None => Ok(stdout),
     }
-
-    Ok(stdout)
 }
 
 pub fn journal_privileged(unit: &str, lines: usize, password: &str) -> Result<String, String> {
@@ -537,6 +569,30 @@ mod tests {
         assert_eq!(
             exit_error("systemctl", "  \n"),
             "systemctl exited with an error"
+        );
+    }
+
+    #[test]
+    fn journal_errors_are_classified_by_permission() {
+        let hint = "Hint: You are currently not seeing messages from other users.\n\
+                    No journal files were opened due to insufficient permissions.";
+        assert!(matches!(
+            journal_error(true, hint),
+            Some(JournalError::PermissionDenied(_))
+        ));
+        assert!(matches!(
+            journal_error(false, "sudo: a password is required"),
+            Some(JournalError::Other(_))
+        ));
+        assert!(matches!(
+            journal_error(false, ""),
+            Some(JournalError::Other(_))
+        ));
+        assert_eq!(journal_error(true, "Started docker.service."), None);
+        assert_eq!(
+            journal_error(false, "Failed to add match: invalid")
+                .map(|err| err.message().to_string()),
+            Some("Failed to add match: invalid".to_string())
         );
     }
 

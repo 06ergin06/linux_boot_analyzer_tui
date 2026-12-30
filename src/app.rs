@@ -926,12 +926,13 @@ impl App {
         self.clear_message();
         spawn_command_worker(sender, move || match system::journal(&unit, 200) {
             Ok(text) => journal_outcome(&unit, Ok(text)),
-            Err(_) => match password {
+            Err(system::JournalError::PermissionDenied(_)) => match password {
                 Some(password) => {
                     journal_outcome(&unit, system::journal_privileged(&unit, 200, &password))
                 }
                 None => CommandOutcome::JournalNeedsPassword(unit),
             },
+            Err(error) => journal_outcome(&unit, Err(error.message().to_string())),
         });
     }
 
