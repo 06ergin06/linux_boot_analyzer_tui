@@ -23,6 +23,31 @@ pub const CANDIDATES: [(&str, &str); 9] = [
     ("ModemManager.service", "modem_desc"),
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleChoice {
+    Skip,
+    Enable,
+    Disable,
+}
+
+impl RuleChoice {
+    pub fn next(self) -> Self {
+        match self {
+            RuleChoice::Skip => RuleChoice::Enable,
+            RuleChoice::Enable => RuleChoice::Disable,
+            RuleChoice::Disable => RuleChoice::Skip,
+        }
+    }
+
+    pub fn action(self) -> Option<&'static str> {
+        match self {
+            RuleChoice::Skip => None,
+            RuleChoice::Enable => Some("enable"),
+            RuleChoice::Disable => Some("disable"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CustomProfile {
     pub name: String,
@@ -81,13 +106,14 @@ pub fn selections_of(services: &BTreeMap<String, String>) -> (Vec<String>, Vec<S
     (enable, disable)
 }
 
-pub fn form_rules(checked: &[bool]) -> BTreeMap<String, String> {
+pub fn form_rules(choices: &[RuleChoice]) -> BTreeMap<String, String> {
     CANDIDATES
         .iter()
-        .zip(checked)
-        .map(|((unit, _), checked)| {
-            let rule = if *checked { "enable" } else { "disable" };
-            ((*unit).to_string(), rule.to_string())
+        .zip(choices)
+        .filter_map(|((unit, _), choice)| {
+            choice
+                .action()
+                .map(|action| ((*unit).to_string(), action.to_string()))
         })
         .collect()
 }
@@ -287,20 +313,37 @@ mod tests {
     }
 
     #[test]
-    fn form_rules_follow_the_switches() {
-        let mut checked = vec![false; CANDIDATES.len()];
-        checked[0] = true;
+    fn form_rules_only_include_chosen_services() {
+        let mut choices = vec![RuleChoice::Skip; CANDIDATES.len()];
+        choices[0] = RuleChoice::Enable;
+        choices[2] = RuleChoice::Disable;
 
-        let rules = form_rules(&checked);
+        let rules = form_rules(&choices);
 
-        assert_eq!(rules.len(), CANDIDATES.len());
+        assert_eq!(rules.len(), 2);
         assert_eq!(
             rules.get("cups.service").map(String::as_str),
             Some("enable")
         );
         assert_eq!(
-            rules.get("ModemManager.service").map(String::as_str),
+            rules.get("bluetooth.service").map(String::as_str),
             Some("disable")
         );
+        assert!(!rules.contains_key("ModemManager.service"));
+    }
+
+    #[test]
+    fn rule_choices_cycle_through_every_state() {
+        let mut choice = RuleChoice::Skip;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            seen.push(choice);
+            choice = choice.next();
+        }
+        assert_eq!(
+            seen,
+            [RuleChoice::Skip, RuleChoice::Enable, RuleChoice::Disable]
+        );
+        assert_eq!(choice, RuleChoice::Skip);
     }
 }

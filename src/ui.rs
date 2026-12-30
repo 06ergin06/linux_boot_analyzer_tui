@@ -812,21 +812,26 @@ fn render_profile_form(frame: &mut Frame, app: &App) {
     ];
 
     for (index, (_, label_key)) in custom_profiles::CANDIDATES.iter().enumerate() {
-        let checked = app
-            .profile_form_checked
+        let rule = app
+            .profile_form_rules
             .get(index)
             .copied()
-            .unwrap_or(false);
+            .unwrap_or(custom_profiles::RuleChoice::Skip);
         let pointer = if app.profile_form_index == index + 1 {
             ">"
         } else {
             " "
         };
-        let mark = if checked { "x" } else { " " };
-        lines.push(Line::from(format!(
-            "{pointer} [{mark}] {}",
-            i18n::t(label_key)
-        )));
+        let (mark, mark_style) = match rule {
+            custom_profiles::RuleChoice::Skip => (" ", muted()),
+            custom_profiles::RuleChoice::Enable => ("+", Style::new().fg(OK).bold()),
+            custom_profiles::RuleChoice::Disable => ("-", Style::new().fg(WARN).bold()),
+        };
+        lines.push(Line::from(vec![
+            Span::raw(format!("{pointer} [")),
+            Span::styled(mark, mark_style),
+            Span::raw(format!("] {}", i18n::t(label_key))),
+        ]));
     }
 
     lines.push(Line::from(""));

@@ -151,7 +151,7 @@ pub struct App {
     pub profiles_selected: usize,
     pub profile_name: String,
     pub profile_form_index: usize,
-    pub profile_form_checked: Vec<bool>,
+    pub profile_form_rules: Vec<custom_profiles::RuleChoice>,
     pub backups_selected: usize,
     pub form_values: Vec<String>,
     pub form_index: usize,
@@ -200,7 +200,10 @@ impl App {
             profiles_selected: 0,
             profile_name: String::new(),
             profile_form_index: 0,
-            profile_form_checked: vec![false; custom_profiles::CANDIDATES.len()],
+            profile_form_rules: vec![
+                custom_profiles::RuleChoice::Skip;
+                custom_profiles::CANDIDATES.len()
+            ],
             backups_selected: 0,
             form_values: Vec::new(),
             form_index: 0,
@@ -1312,8 +1315,8 @@ impl App {
     fn begin_new_custom_profile(&mut self) {
         self.profile_name.clear();
         self.profile_form_index = 0;
-        self.profile_form_checked
-            .resize(custom_profiles::CANDIDATES.len(), false);
+        self.profile_form_rules =
+            vec![custom_profiles::RuleChoice::Skip; custom_profiles::CANDIDATES.len()];
         self.overlay = Overlay::ProfileForm;
     }
 
@@ -1328,13 +1331,9 @@ impl App {
             KeyCode::BackTab | KeyCode::Up => {
                 self.profile_form_index = (self.profile_form_index + rows - 1) % rows
             }
-            KeyCode::Char(' ') => {
-                if self.profile_form_index > 0
-                    && let Some(checked) = self
-                        .profile_form_checked
-                        .get_mut(self.profile_form_index - 1)
-                {
-                    *checked = !*checked;
+            KeyCode::Char(' ') if self.profile_form_index > 0 => {
+                if let Some(rule) = self.profile_form_rules.get_mut(self.profile_form_index - 1) {
+                    *rule = rule.next();
                 }
             }
             KeyCode::Backspace if self.profile_form_index == 0 => {
@@ -1357,9 +1356,11 @@ impl App {
             return;
         }
 
-        // Off means "disable": the original form stores a rule for every
-        // service it offers, in both directions.
-        let services = custom_profiles::form_rules(&self.profile_form_checked);
+        let services = custom_profiles::form_rules(&self.profile_form_rules);
+        if services.is_empty() {
+            self.notify(i18n::t("profile_rules_required").to_string(), Level::Error);
+            return;
+        }
 
         self.overlay = Overlay::None;
         match custom_profiles::save(&name, &services) {

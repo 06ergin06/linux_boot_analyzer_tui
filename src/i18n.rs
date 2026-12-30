@@ -382,8 +382,13 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "service_kurallari_sub",
-        "On = Enabled, Off = Disabled",
-        "İşaretli = Etkin, boş = Devre dışı",
+        "Space cycles: none → enable → disable",
+        "Boşluk sırayla: yok → etkinleştir → devre dışı",
+    ),
+    (
+        "profile_rules_required",
+        "Select at least one service rule.",
+        "En az bir servis kuralı seçin.",
     ),
     (
         "custom_profile_olusturuldu",
@@ -543,8 +548,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_profile_form",
-        "Tab/arrows: move    space: on/off    Enter: create    Esc: cancel",
-        "Tab/oklar: gez    boşluk: aç/kapat    Enter: oluştur    Esc: iptal",
+        "Tab/arrows: move    space: cycle    Enter: create    Esc: cancel",
+        "Tab/oklar: gez    boşluk: döngü    Enter: oluştur    Esc: iptal",
     ),
     (
         "tui_bar_delay",

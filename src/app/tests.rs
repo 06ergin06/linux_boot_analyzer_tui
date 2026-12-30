@@ -1168,25 +1168,50 @@ fn built_in_profiles_are_never_deleted() {
 }
 
 #[test]
-fn the_new_profile_form_toggles_rules_and_demands_a_name() {
+fn the_new_profile_form_types_spaces_cycles_rules_and_resets_on_reopen() {
     let mut app = app_with_services();
     app.tab = Tab::Profiles;
 
     app.handle_key(press(KeyCode::Char('n')));
     assert_eq!(app.overlay, Overlay::ProfileForm);
     assert_eq!(app.profile_form_index, 0);
-    assert!(app.profile_form_checked.iter().all(|checked| !checked));
-
-    app.handle_key(press(KeyCode::Char(' ')));
-    assert!(app.profile_form_checked.iter().all(|checked| !checked));
-
-    app.handle_key(press(KeyCode::Down));
-    app.handle_key(press(KeyCode::Char(' ')));
-    assert!(app.profile_form_checked[0]);
 
     app.handle_key(press(KeyCode::Enter));
     assert_eq!(app.overlay, Overlay::ProfileForm);
     assert_eq!(app.message.as_deref(), Some("Please enter a profile name."));
+
+    for key in typed("My Profile") {
+        app.handle_key(key);
+    }
+    assert_eq!(app.profile_name, "My Profile");
+
+    app.handle_key(press(KeyCode::Enter));
+    assert_eq!(app.overlay, Overlay::ProfileForm);
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Select at least one service rule.")
+    );
+
+    app.handle_key(press(KeyCode::Down));
+    app.handle_key(press(KeyCode::Char(' ')));
+    assert_eq!(
+        app.profile_form_rules[0],
+        custom_profiles::RuleChoice::Enable
+    );
+    app.handle_key(press(KeyCode::Char(' ')));
+    assert_eq!(
+        app.profile_form_rules[0],
+        custom_profiles::RuleChoice::Disable
+    );
+
+    app.handle_key(press(KeyCode::Esc));
+    app.handle_key(press(KeyCode::Char('n')));
+    assert!(app.profile_name.is_empty());
+    assert!(
+        app.profile_form_rules
+            .iter()
+            .all(|rule| *rule == custom_profiles::RuleChoice::Skip)
+    );
 }
 
 #[test]

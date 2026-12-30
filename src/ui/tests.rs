@@ -792,13 +792,15 @@ fn the_new_profile_form_shows_every_candidate_and_its_hint() {
     app.overlay = Overlay::ProfileForm;
     app.profile_name = "Work".to_string();
     app.profile_form_index = 1;
-    app.profile_form_checked[0] = true;
+    app.profile_form_rules[0] = custom_profiles::RuleChoice::Enable;
+    app.profile_form_rules[2] = custom_profiles::RuleChoice::Disable;
 
     let text = render_to_string(&app, 90, 30);
 
     assert!(text.contains("Create New Custom Profile"), "{text}");
     assert!(text.contains("Profile Name: Work"), "{text}");
-    assert!(text.contains("> [x] Printer Service (CUPS)"), "{text}");
+    assert!(text.contains("> [+] Printer Service (CUPS)"), "{text}");
+    assert!(text.contains("[-] Bluetooth Support"), "{text}");
     assert!(text.contains("[ ] Cellular Modem Controller"), "{text}");
     assert!(text.contains("Enter: create"), "{text}");
 }
