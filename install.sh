@@ -61,10 +61,17 @@ esac
 
 if [ -z "$version" ]; then
     if [ -n "$token" ]; then
-        version=$(fetch "https://api.github.com/repos/$repo/releases/latest" |
+        release_json=$(fetch "https://api.github.com/repos/$repo/releases/latest") || {
+            echo "could not read the latest release from GitHub" >&2
+            exit 1
+        }
+        version=$(printf '%s\n' "$release_json" |
             sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
     else
-        url=$(fetch -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
+        url=$(fetch -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") || {
+            echo "could not resolve the latest release URL" >&2
+            exit 1
+        }
         version="${url##*/tag/}"
     fi
     case "$version" in
