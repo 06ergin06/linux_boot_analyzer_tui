@@ -256,6 +256,9 @@ fn merge_services(units: &str, mut file_states: HashMap<String, String>) -> Vec<
         }
         let enabled = file_states
             .remove(&name)
+            .or_else(|| {
+                template_name(&name).and_then(|template| file_states.get(&template).cloned())
+            })
             .unwrap_or_else(|| "unknown".to_string());
         services.push(Service {
             name,
@@ -329,6 +332,12 @@ fn journal_error(success: bool, stderr: &str) -> Option<JournalError> {
     } else {
         Some(JournalError::Other(message))
     }
+}
+
+fn template_name(name: &str) -> Option<String> {
+    let (prefix, rest) = name.split_once('@')?;
+    let (_, extension) = rest.rsplit_once('.')?;
+    Some(format!("{prefix}@.{extension}"))
 }
 
 pub fn journal(unit: &str, lines: usize) -> Result<String, JournalError> {
@@ -588,6 +597,23 @@ mod tests {
             exit_error("systemctl", "  \n"),
             "systemctl exited with an error"
         );
+    }
+
+    #[test]
+    fn template_instances_inherit_the_template_enabled_state() {
+        let units = "● getty@tty1.service loaded inactive dead Getty on tty1\n\
+                     ● foo@bar.service loaded active running Foo\n";
+        let mut files = HashMap::new();
+        files.insert("getty@.service".to_string(), "enabled".to_string());
+        files.insert("foo@.service".to_string(), "disabled".to_string());
+
+        let services = merge_services(units, files);
+
+        assert_eq!(services.len(), 2);
+        assert_eq!(services[0].name, "foo@bar.service");
+        assert_eq!(services[0].enabled, "disabled");
+        assert_eq!(services[1].name, "getty@tty1.service");
+        assert_eq!(services[1].enabled, "enabled");
     }
 
     #[test]
