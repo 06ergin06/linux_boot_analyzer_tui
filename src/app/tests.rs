@@ -1623,3 +1623,24 @@ fn stale_or_failed_loader_results_do_not_replace_the_current_data() {
     assert_eq!(app.level, Level::Error);
     assert!(!app.loading);
 }
+
+#[test]
+fn search_and_filters_only_work_on_the_services_tab() {
+    let mut app = app_with_services();
+    app.tab = Tab::Analysis;
+    let status = app.status_filter;
+    let type_filter = app.service_type_filter;
+    let sort = app.sort;
+
+    app.handle_key(press(KeyCode::Char('/')));
+    assert!(!app.searching);
+    assert!(app.query.is_empty());
+    for key in ['q', 'f', 't', 's'] {
+        app.handle_key(press(KeyCode::Char(key)));
+    }
+
+    assert!(app.should_quit);
+    assert_eq!(app.status_filter, status);
+    assert_eq!(app.service_type_filter, type_filter);
+    assert_eq!(app.sort, sort);
+}

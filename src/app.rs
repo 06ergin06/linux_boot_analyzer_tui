@@ -852,20 +852,20 @@ impl App {
             KeyCode::PageDown => self.page_down(),
             KeyCode::PageUp => self.page_up(),
             KeyCode::Enter | KeyCode::Char('a') => self.primary_action(),
-            KeyCode::Char('/') => {
+            KeyCode::Char('/') if self.tab == Tab::Services => {
                 self.query.clear();
                 self.searching = true;
                 self.reset_selection();
             }
-            KeyCode::Char('f') => {
+            KeyCode::Char('f') if self.tab == Tab::Services => {
                 self.status_filter = self.status_filter.next();
                 self.reset_selection();
             }
-            KeyCode::Char('t') => {
+            KeyCode::Char('t') if self.tab == Tab::Services => {
                 self.service_type_filter = self.service_type_filter.next();
                 self.reset_selection();
             }
-            KeyCode::Char('s') => {
+            KeyCode::Char('s') if self.tab == Tab::Services => {
                 self.sort = self.sort.next();
                 self.reset_selection();
             }
