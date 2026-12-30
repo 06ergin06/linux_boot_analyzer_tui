@@ -530,7 +530,9 @@ impl App {
         match optimizable {
             None => {}
             Some(optimizable) if optimizable.is_empty() => {
-                lines.push(format!("  {}", i18n::t("no_optimizable_services")));
+                if data.services_warning.is_none() {
+                    lines.push(format!("  {}", i18n::t("no_optimizable_services")));
+                }
             }
             Some(optimizable) => {
                 let total: f64 = optimizable.iter().map(|item| item.seconds).sum();
@@ -1087,6 +1089,24 @@ impl App {
 
     fn begin_quick_optimize(&mut self) {
         if self.tab != Tab::Analysis {
+            return;
+        }
+        let problem = match &self.data {
+            None => Some(i18n::t("tui_no_data").to_string()),
+            Some(data) => {
+                if let Err(err) = &data.blame {
+                    Some(err.clone())
+                } else if let Err(err) = &data.services {
+                    Some(err.clone())
+                } else {
+                    data.services_warning
+                        .as_ref()
+                        .map(|warning| i18n::fill(i18n::t("tui_enabled_warning"), &[warning]))
+                }
+            }
+        };
+        if let Some(problem) = problem {
+            self.notify(problem, Level::Error);
             return;
         }
         let units: Vec<String> = self

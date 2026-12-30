@@ -1963,3 +1963,40 @@ fn a_password_prompt_after_an_async_outcome_closes_an_open_info_pane() {
     assert!(app.info.is_none());
     assert_eq!(app.overlay, Overlay::Password);
 }
+
+#[test]
+fn a_unit_file_warning_is_not_reported_as_an_optimal_system() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.services_warning = Some("systemctl exited with an error".to_string());
+    }
+
+    let text = app.analysis_lines().join("\n");
+    assert!(!text.contains("optimal state"), "{text}");
+    assert!(text.contains("Enabled states could not be read"), "{text}");
+
+    app.tab = Tab::Analysis;
+    app.handle_key(press(KeyCode::Char('o')));
+    assert_eq!(app.overlay, Overlay::None);
+    assert!(app.pending.is_none());
+    assert!(
+        app.message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Enabled states could not be read")
+    );
+}
+
+#[test]
+fn quick_optimize_reports_a_blame_error_instead_of_nothing_to_optimize() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.blame = Err("blame failed".to_string());
+    }
+    app.tab = Tab::Analysis;
+
+    app.handle_key(press(KeyCode::Char('o')));
+
+    assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(app.message.as_deref(), Some("blame failed"));
+}
