@@ -1338,8 +1338,20 @@ impl App {
             .unwrap_or_default()
     }
 
+    fn services_ready(&mut self) -> bool {
+        if self.services().is_some() {
+            true
+        } else {
+            self.notify(i18n::t("tui_no_data").to_string(), Level::Error);
+            false
+        }
+    }
+
     fn begin_create_backup(&mut self) {
         if self.tab != Tab::Profiles && self.tab != Tab::Backups {
+            return;
+        }
+        if !self.services_ready() {
             return;
         }
         let states = self.backup_states();
@@ -1348,6 +1360,9 @@ impl App {
 
     fn begin_apply_profile(&mut self) {
         if self.tab != Tab::Profiles {
+            return;
+        }
+        if !self.services_ready() {
             return;
         }
         let (enable, disable) = match self.selected_custom_profile() {
@@ -1445,6 +1460,9 @@ impl App {
 
     fn begin_restore_backup(&mut self) {
         if self.tab != Tab::Backups {
+            return;
+        }
+        if !self.services_ready() {
             return;
         }
         let Some(backup) = self.selected_backup() else {

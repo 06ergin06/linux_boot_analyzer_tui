@@ -1894,3 +1894,20 @@ fn restoring_a_backup_disables_units_the_backup_marks_disabled() {
         _ => panic!("expected a restore plan"),
     }
 }
+
+#[test]
+fn backup_and_profile_actions_need_service_data() {
+    let mut app = App::new();
+    app.tab = Tab::Backups;
+    app.handle_key(press(KeyCode::Char('b')));
+    assert!(app.pending.is_none());
+    assert_eq!(app.level, Level::Error);
+    assert_eq!(app.message.as_deref(), Some("No data available."));
+
+    let mut app = App::new();
+    app.tab = Tab::Profiles;
+    app.handle_key(press(KeyCode::Char('a')));
+    assert!(app.pending.is_none());
+    assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(app.message.as_deref(), Some("No data available."));
+}
