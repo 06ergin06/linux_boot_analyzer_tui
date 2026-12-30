@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::InfoPane;
 use crate::custom_profiles::CustomProfile;
 use crate::service_db::ServiceEntry;
 use crate::system::{BlameEntry, BootSummary, Service, SystemData, SystemInfo};
@@ -865,4 +866,35 @@ fn a_service_without_a_kb_entry_shows_its_systemd_description() {
             .any(|line| line.contains("No knowledge-base entry")),
         "{text:?}"
     );
+}
+
+#[test]
+fn analysis_and_info_scroll_limits_account_for_the_visible_rows() {
+    let mut app = loaded_app(Tab::Analysis);
+    if let Some(data) = app.data.as_mut() {
+        data.blame = Ok((0..30)
+            .map(|index| BlameEntry {
+                time: format!("{}s", index + 1),
+                name: format!("service-{index}.service"),
+            })
+            .collect());
+    }
+    let text = render_to_string(&app, 80, 24);
+    let total_lines = app.analysis_lines().len() as u16;
+    assert!(total_lines > 24, "{text}");
+    let max_scroll = app.analysis_max_scroll.get();
+    assert!(max_scroll > 0, "{text}");
+    assert!(
+        max_scroll < total_lines - 1,
+        "max={max_scroll} lines={total_lines}"
+    );
+
+    let mut app = loaded_app(Tab::Analysis);
+    app.info = Some(InfoPane {
+        title: "Log".to_string(),
+        lines: (0..30).map(|index| index.to_string()).collect(),
+        scroll: 0,
+    });
+    let _ = render_to_string(&app, 80, 24);
+    assert_eq!(app.info_max_scroll.get(), 10);
 }

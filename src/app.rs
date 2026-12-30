@@ -158,6 +158,8 @@ pub struct App {
     pub form_values: Vec<String>,
     pub form_index: usize,
     pub analysis_scroll: u16,
+    pub analysis_max_scroll: Cell<u16>,
+    pub info_max_scroll: Cell<u16>,
     pub service_detail_scroll: u16,
     pub profile_detail_scroll: u16,
     pub service_detail_max_scroll: Cell<u16>,
@@ -212,6 +214,8 @@ impl App {
             form_values: Vec::new(),
             form_index: 0,
             analysis_scroll: 0,
+            analysis_max_scroll: Cell::new(0),
+            info_max_scroll: Cell::new(0),
             service_detail_scroll: 0,
             profile_detail_scroll: 0,
             service_detail_max_scroll: Cell::new(0),
@@ -276,6 +280,7 @@ impl App {
                             .position(|service| service.name == name)
                     })
                     .unwrap_or(fallback);
+                self.analysis_scroll = 0;
                 self.service_detail_scroll = 0;
                 self.profile_detail_scroll = 0;
 
@@ -919,7 +924,7 @@ impl App {
         let Some(info) = self.info.as_mut() else {
             return;
         };
-        let max_scroll = info.lines.len().saturating_sub(1) as u16;
+        let max_scroll = self.info_max_scroll.get();
 
         let mut close = false;
         match key.code {
@@ -1677,8 +1682,9 @@ impl App {
     }
 
     fn scroll_analysis(&mut self, delta: i32) {
-        let max = self.analysis_lines().len().saturating_sub(1) as i32;
-        let next = (i32::from(self.analysis_scroll) + delta).clamp(0, max);
+        let max = i32::from(self.analysis_max_scroll.get());
+        let current = self.analysis_scroll.min(self.analysis_max_scroll.get());
+        let next = (i32::from(current) + delta).clamp(0, max);
         self.analysis_scroll = next as u16;
     }
 

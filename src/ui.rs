@@ -152,12 +152,16 @@ fn render_analysis(frame: &mut Frame, app: &App, area: Rect) {
         .iter()
         .map(|line| analysis_line(line))
         .collect();
+    let (total_rows, visible_rows) = detail_metrics(&lines, area);
+    let max_scroll = total_rows.saturating_sub(visible_rows);
+    app.analysis_max_scroll.set(max_scroll);
+    let scroll = app.analysis_scroll.min(max_scroll);
 
     frame.render_widget(
         Paragraph::new(lines)
             .block(panel("tab_analysis"))
             .wrap(Wrap { trim: false })
-            .scroll((app.analysis_scroll, 0)),
+            .scroll((scroll, 0)),
         area,
     );
 }
@@ -1172,13 +1176,17 @@ fn render_info(frame: &mut Frame, app: &App) {
         .iter()
         .map(|line| Line::from(line.as_str()))
         .collect();
+    let (total_rows, visible_rows) = detail_metrics(&text, area);
+    let max_scroll = total_rows.saturating_sub(visible_rows);
+    app.info_max_scroll.set(max_scroll);
+    let scroll = info.scroll.min(max_scroll);
     let paragraph = Paragraph::new(text)
         .block(panel_titled(format!(
             " {} — {} ",
             info.title,
             i18n::t("tui_info_hint")
         )))
-        .scroll((info.scroll, 0))
+        .scroll((scroll, 0))
         .wrap(Wrap { trim: false });
 
     frame.render_widget(paragraph, area);

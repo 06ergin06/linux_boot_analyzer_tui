@@ -790,12 +790,16 @@ fn info_pane_scrolls_and_closes() {
         lines: (0..30).map(|index| index.to_string()).collect(),
         scroll: 0,
     });
+    app.info_max_scroll.set(20);
 
     app.handle_key(press(KeyCode::Char('j')));
     assert_eq!(app.info.as_ref().map(|info| info.scroll), Some(1));
 
     app.handle_key(press(KeyCode::End));
-    assert_eq!(app.info.as_ref().map(|info| info.scroll), Some(29));
+    assert_eq!(app.info.as_ref().map(|info| info.scroll), Some(20));
+
+    app.handle_key(press(KeyCode::PageUp));
+    assert_eq!(app.info.as_ref().map(|info| info.scroll), Some(10));
 
     app.handle_key(press(KeyCode::Esc));
     assert!(app.info.is_none());
@@ -1507,6 +1511,7 @@ fn detail_scroll_keys_do_not_touch_the_analysis_scroll() {
     let mut app = app_with_services();
     app.tab = Tab::Analysis;
     app.service_detail_max_scroll.set(10);
+    app.analysis_max_scroll.set(30);
 
     app.handle_key(press(KeyCode::Char('J')));
     app.handle_key(press(KeyCode::Char('K')));
@@ -1515,7 +1520,11 @@ fn detail_scroll_keys_do_not_touch_the_analysis_scroll() {
 
     app.handle_key(press(KeyCode::PageDown));
     assert_eq!(app.service_detail_scroll, 0);
-    assert!(app.analysis_scroll > 0);
+    assert_eq!(app.analysis_scroll, 10);
+
+    app.analysis_scroll = 99;
+    app.handle_key(press(KeyCode::Char('j')));
+    assert_eq!(app.analysis_scroll, 30);
 }
 
 #[test]
@@ -1727,4 +1736,22 @@ fn an_expired_password_is_forgotten_and_a_fresh_one_is_kept() {
     app.expire_password();
     assert!(app.password.is_none());
     assert!(app.password_at.is_none());
+}
+
+#[test]
+fn a_reload_resets_the_analysis_scroll() {
+    let mut app = app_with_services();
+    app.analysis_scroll = 12;
+    let data = data_with_services(vec![service("only.service")], Vec::new());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender
+        .send(LoaderMessage {
+            generation: 0,
+            data: Ok(data),
+        })
+        .expect("send data");
+
+    app.poll_data(&receiver);
+
+    assert_eq!(app.analysis_scroll, 0);
 }
