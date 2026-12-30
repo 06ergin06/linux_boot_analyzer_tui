@@ -1,14 +1,14 @@
 //! Small filesystem helpers: atomic writes and unique file names.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 // A crash or power loss must not leave a half-written config, profile or
-// backup behind: write a sibling temp file first and rename it into place.
+// backup behind: write a sibling temp file, flush it, and rename it into place.
 pub fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path
@@ -18,12 +18,22 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let temp = parent.join(format!(".{name}.tmp.{}.{counter}", std::process::id()));
 
-    fs::write(&temp, contents)?;
-    if let Err(err) = fs::rename(&temp, path) {
+    let result = (|| {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)?;
+        if let Ok(directory) = fs::File::open(parent) {
+            let _ = directory.sync_all();
+        }
+        Ok(())
+    })();
+
+    if result.is_err() {
         let _ = fs::remove_file(&temp);
-        return Err(err);
     }
-    Ok(())
+    result
 }
 
 // Adds a counter suffix when the preferred name is already taken.
@@ -63,6 +73,23 @@ mod tests {
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(entries, ["config.json"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_atomic_removes_the_temp_file_when_the_rename_fails() {
+        let dir = temp_dir("rename-fail");
+        let target = dir.join("target");
+        fs::create_dir(&target).expect("create target dir");
+
+        write_atomic(&target, b"data").expect_err("renaming onto a directory must fail");
+
+        let entries: Vec<String> = fs::read_dir(&dir)
+            .expect("read dir")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, ["target"]);
         let _ = fs::remove_dir_all(&dir);
     }
 

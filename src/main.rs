@@ -88,17 +88,23 @@ fn print_help() {
     println!("so there is nothing else to pass in; press ? inside it for the key list.");
 }
 
-fn parse_report_dir(args: &[String]) -> Option<std::path::PathBuf> {
+fn parse_report_dir(args: &[String]) -> Result<Option<std::path::PathBuf>, String> {
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         if arg == "--report-dir" {
-            return iter.next().map(std::path::PathBuf::from);
+            return match iter.next() {
+                Some(value) if !value.is_empty() => Ok(Some(std::path::PathBuf::from(value))),
+                _ => Err("--report-dir needs a directory".to_string()),
+            };
         }
         if let Some(value) = arg.strip_prefix("--report-dir=") {
-            return Some(std::path::PathBuf::from(value));
+            if value.is_empty() {
+                return Err("--report-dir needs a directory".to_string());
+            }
+            return Ok(Some(std::path::PathBuf::from(value)));
         }
     }
-    None
+    Ok(None)
 }
 
 fn spawn_loader(sender: &Sender<LoaderMessage>, generation: u64) {
@@ -123,7 +129,13 @@ fn main() -> io::Result<()> {
         }
         Cli::Run => {}
     }
-    let report_dir = parse_report_dir(&args);
+    let report_dir = match parse_report_dir(&args) {
+        Ok(dir) => dir,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
 
     i18n::init();
     install_signal_handlers();
@@ -221,12 +233,19 @@ mod tests {
 
         assert_eq!(
             parse_report_dir(&separated),
-            Some(std::path::PathBuf::from("/tmp/reports"))
+            Ok(Some(std::path::PathBuf::from("/tmp/reports")))
         );
         assert_eq!(
             parse_report_dir(&joined),
-            Some(std::path::PathBuf::from("/tmp/reports"))
+            Ok(Some(std::path::PathBuf::from("/tmp/reports")))
         );
-        assert_eq!(parse_report_dir(&[]), None);
+        assert_eq!(parse_report_dir(&[]), Ok(None));
+    }
+
+    #[test]
+    fn report_dir_rejects_missing_or_empty_values() {
+        assert!(parse_report_dir(&["--report-dir".to_string()]).is_err());
+        assert!(parse_report_dir(&["--report-dir=".to_string()]).is_err());
+        assert!(parse_report_dir(&["--report-dir".to_string(), String::new()]).is_err());
     }
 }

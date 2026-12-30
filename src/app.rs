@@ -799,7 +799,7 @@ impl App {
 
     fn write_report(&mut self, path: &str) {
         let report = self.report();
-        let written = std::fs::write(path, &report);
+        let written = crate::file::write_atomic(std::path::Path::new(path), report.as_bytes());
         self.clipboard = Some(report);
         match written {
             Ok(()) => {
@@ -1862,13 +1862,9 @@ fn report_path_in(dir: &std::path::Path) -> String {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());
-    let mut path = dir.join(format!("boot-report-{seconds}.txt"));
-    let mut counter = 1;
-    while path.exists() {
-        path = dir.join(format!("boot-report-{seconds}-{counter}.txt"));
-        counter += 1;
-    }
-    path.display().to_string()
+    crate::file::unique_path(dir, &format!("boot-report-{seconds}"), "txt")
+        .display()
+        .to_string()
 }
 
 fn parse_delay(input: &str) -> Option<u32> {
