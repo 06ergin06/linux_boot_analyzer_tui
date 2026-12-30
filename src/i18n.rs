@@ -557,8 +557,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_services",
-        "Enter: actions    v: unit type    d/D: dependencies    l: journal",
-        "Enter: işlemler    v: birim türü    d/D: bağımlılıklar    l: günlük",
+        "Enter: actions    v: unit type    d/D: dependencies    l: journal  J/K: scroll",
+        "Enter: işlemler    v: birim türü    d/D: bağımlılıklar    l: günlük  J/K: kaydır",
     ),
     (
         "tui_bar_autostart",
@@ -567,8 +567,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_profiles",
-        "Enter: apply    n: new    x: delete    b: restore point",
-        "Enter: uygula    n: yeni    x: sil    b: geri dönüş noktası",
+        "Enter: apply    n: new    x: delete    b: restore point  J/K: scroll",
+        "Enter: uygula    n: yeni    x: sil    b: geri dönüş noktası  J/K: kaydır",
     ),
     (
         "tui_bar_backups",
@@ -641,6 +641,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "tui_help_deps",
         "  d / D            dependencies / reverse dependencies",
         "  d / D            bağımlılıklar / ters bağımlılıklar",
+    ),
+    (
+        "tui_help_detail_scroll",
+        "  J/K or PgUp/PgDn  scroll details (Services, Profiles)",
+        "  J/K veya PgUp/PgDn  detayları kaydır (Servisler, Profiller)",
     ),
     ("tui_help_analysis", "Analysis", "Analiz"),
     (
@@ -965,6 +970,26 @@ mod tests {
             assert!(!lower.contains("geri yükleme"), "{key}: {tr}");
             assert!(!lower.contains("en iyile"), "{key}: {tr}");
             assert!(!has_standalone_bas(tr), "{key}: {tr} does not use basın");
+        }
+    }
+
+    #[test]
+    fn action_bars_fit_eighty_columns_in_both_languages() {
+        for key in [
+            "tui_bar_services",
+            "tui_bar_profiles",
+            "tui_bar_analysis",
+            "tui_bar_autostart",
+            "tui_bar_backups",
+        ] {
+            for lang in Lang::ALL {
+                let text = translation(lang, key);
+                assert!(
+                    text.chars().count() <= 80,
+                    "{key} ({lang:?}): {} chars: {text}",
+                    text.chars().count()
+                );
+            }
         }
     }
 

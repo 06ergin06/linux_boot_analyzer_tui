@@ -5,6 +5,7 @@ use crate::system::{BlameEntry, BootSummary, Service, SystemData, SystemInfo};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::layout::Rect;
 use ratatui::text::Line;
 
 fn sample_data() -> SystemData {
@@ -60,13 +61,13 @@ fn render_to_string(app: &App, width: u16, height: u16) -> String {
     terminal.backend().to_string()
 }
 
-fn render_service_detail_to_string(lines: &[Line], width: u16, height: u16) -> String {
+fn render_service_detail_to_string(lines: &[Line], width: u16, height: u16, scroll: u16) -> String {
     let backend = TestBackend::new(width, height);
     let mut terminal = Terminal::new(backend).expect("terminal");
     terminal
         .draw(|frame| {
             let area = frame.area();
-            render_service_detail(frame, lines, area);
+            render_service_detail(frame, lines, area, scroll);
         })
         .expect("draw");
     terminal.backend().to_string()
@@ -397,6 +398,7 @@ fn action_bar_shows_the_keys_for_the_active_tab() {
     let services = render_to_string(&loaded_app(Tab::Services), 120, 24);
     assert!(services.contains("Enter: actions"));
     assert!(services.contains("v: unit type"));
+    assert!(services.contains("J/K: scroll"));
 
     let autostart = render_to_string(&loaded_app(Tab::Autostart), 120, 24);
     assert!(autostart.contains("space: enable/disable"));
@@ -631,10 +633,59 @@ fn a_long_service_description_is_not_clipped() {
         "the fixed detail pane is shorter than the mock description"
     );
 
-    let text = render_service_detail_to_string(&lines, MIN_WIDTH, height);
+    let text = render_service_detail_to_string(&lines, MIN_WIDTH, height, 0);
 
     assert!(text.contains("END-OF-DESCRIPTION."), "{text}");
     assert!(text.contains("END-OF-SUGGESTION."), "{text}");
+}
+
+#[test]
+fn a_detail_taller_than_the_pane_scrolls_to_its_end() {
+    let long = format!(
+        "{}END-OF-SCROLL",
+        "This sentence is long enough to wrap across several rows of the detail pane and \
+         keeps going so the content is taller than the fixed nine-row pane "
+            .repeat(4)
+    );
+    let service = Service {
+        name: "mock-scrollable.service".to_string(),
+        active: "active".to_string(),
+        sub: "running".to_string(),
+        description: String::new(),
+        enabled: "enabled".to_string(),
+    };
+    let entry = ServiceEntry {
+        description_tr: long.clone(),
+        description_en: long.clone(),
+        suggestion_tr: String::new(),
+        suggestion_en: String::new(),
+        critical: false,
+        required: false,
+    };
+
+    let lines = service_detail_lines_with(Some(&service), Some(&entry));
+    let width = MIN_WIDTH;
+    let height = SERVICE_DETAIL_HEIGHT;
+    let (total_rows, visible_rows) = detail_metrics(&lines, Rect::new(0, 0, width, height));
+    let max_scroll = total_rows - visible_rows;
+    assert!(max_scroll > 0, "the fixture must overflow the pane");
+
+    let top = render_service_detail_to_string(&lines, width, height, 0);
+    let bottom = render_service_detail_to_string(&lines, width, height, max_scroll);
+
+    assert!(
+        top.contains(&format!("Details 1-{visible_rows}/{total_rows}")),
+        "{top}"
+    );
+    assert!(!top.contains("END-OF-SCROLL"), "{top}");
+    assert!(
+        bottom.contains(&format!(
+            "Details {}-{total_rows}/{total_rows}",
+            max_scroll + 1
+        )),
+        "{bottom}"
+    );
+    assert!(bottom.contains("END-OF-SCROLL"), "{bottom}");
 }
 
 #[test]
@@ -712,6 +763,21 @@ fn the_profiles_tab_lists_the_users_own_profiles() {
     assert!(text.contains("Minimum Services"), "{text}");
     assert!(text.contains("2 service rules"), "{text}");
     assert!(text.contains("Printer Service (CUPS)"), "{text}");
+}
+
+#[test]
+fn a_long_profile_detail_scrolls_to_its_last_rule() {
+    let mut app = loaded_app(Tab::Profiles);
+
+    let top = render_to_string(&app, 80, 24);
+    let max_scroll = app.profile_detail_max_scroll.get();
+    assert!(max_scroll > 0, "{top}");
+    assert!(top.contains("Details 1-17/"), "{top}");
+    assert!(!top.contains("Wait for Network Online"), "{top}");
+
+    app.profile_detail_scroll = max_scroll;
+    let bottom = render_to_string(&app, 80, 24);
+    assert!(bottom.contains("Wait for Network Online"), "{bottom}");
 }
 
 #[test]

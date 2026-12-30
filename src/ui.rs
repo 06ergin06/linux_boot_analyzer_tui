@@ -300,7 +300,11 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
     let mut state = TableState::default().with_selected(app.selected);
     frame.render_stateful_widget(table, table_area, &mut state);
 
-    render_service_detail(frame, &detail, detail_area);
+    let (total_rows, visible_rows) = detail_metrics(&detail, detail_area);
+    let max_scroll = total_rows.saturating_sub(visible_rows);
+    app.service_detail_max_scroll.set(max_scroll);
+    let scroll = app.service_detail_scroll.min(max_scroll);
+    render_service_detail(frame, &detail, detail_area, scroll);
 }
 
 fn services_title(app: &App) -> String {
@@ -345,13 +349,41 @@ fn render_filter_bar(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn render_service_detail(frame: &mut Frame, lines: &[Line], area: Rect) {
+fn render_service_detail(frame: &mut Frame, lines: &[Line], area: Rect, scroll: u16) {
+    let (total_rows, visible_rows) = detail_metrics(lines, area);
+    let scroll = scroll.min(total_rows.saturating_sub(visible_rows));
+    let title = detail_title(scroll, total_rows, visible_rows);
     frame.render_widget(
         Paragraph::new(lines.to_vec())
-            .block(panel("tui_details"))
-            .wrap(Wrap { trim: true }),
+            .block(panel_titled(title))
+            .wrap(Wrap { trim: true })
+            .scroll((scroll, 0)),
         area,
     );
+}
+
+fn detail_metrics(lines: &[Line], area: Rect) -> (u16, u16) {
+    let inner_width = area.width.saturating_sub(2) as usize;
+    let visible_rows = area.height.saturating_sub(2);
+    let total_rows: usize = lines
+        .iter()
+        .map(|line| wrapped_rows(&line_text(line), inner_width))
+        .sum();
+    (total_rows.min(u16::MAX as usize) as u16, visible_rows)
+}
+
+fn detail_title(scroll: u16, total_rows: u16, visible_rows: u16) -> String {
+    if total_rows <= visible_rows {
+        return title("tui_details");
+    }
+    let last = scroll.saturating_add(visible_rows).min(total_rows);
+    format!(
+        " {} {}-{}/{} ",
+        i18n::t("tui_details"),
+        scroll + 1,
+        last,
+        total_rows
+    )
 }
 
 fn service_detail_lines(service: Option<&Service>) -> Vec<Line<'_>> {
@@ -776,10 +808,17 @@ fn render_profile_form(frame: &mut Frame, app: &App) {
 }
 
 fn render_profile_detail(frame: &mut Frame, app: &App, area: Rect) {
+    let lines = profile_detail_lines(app);
+    let (total_rows, visible_rows) = detail_metrics(&lines, area);
+    let max_scroll = total_rows.saturating_sub(visible_rows);
+    app.profile_detail_max_scroll.set(max_scroll);
+    let scroll = app.profile_detail_scroll.min(max_scroll);
+    let title = detail_title(scroll, total_rows, visible_rows);
     frame.render_widget(
-        Paragraph::new(profile_detail_lines(app))
-            .block(panel("tui_details"))
-            .wrap(Wrap { trim: true }),
+        Paragraph::new(lines)
+            .block(panel_titled(title))
+            .wrap(Wrap { trim: true })
+            .scroll((scroll, 0)),
         area,
     );
 }

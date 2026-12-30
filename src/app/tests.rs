@@ -1328,3 +1328,100 @@ fn the_language_picker_opens_on_the_current_language() {
 // There is deliberately no test that confirms a language: the language is
 // process-wide state and libtest runs the tests in parallel, so switching it
 // would leak into every other test. `i18n::ALL` is checked in `src/i18n.rs`.
+
+#[test]
+fn detail_scroll_steps_and_clamps_on_services_and_profiles() {
+    let mut app = app_with_services();
+    app.service_detail_max_scroll.set(10);
+
+    app.handle_key(press(KeyCode::Char('J')));
+    assert_eq!(app.service_detail_scroll, 1);
+    app.handle_key(press(KeyCode::Char('K')));
+    assert_eq!(app.service_detail_scroll, 0);
+    app.handle_key(press(KeyCode::Char('K')));
+    assert_eq!(app.service_detail_scroll, 0);
+
+    app.handle_key(press(KeyCode::PageDown));
+    assert_eq!(app.service_detail_scroll, DETAIL_SCROLL_PAGE as u16);
+    app.handle_key(press(KeyCode::PageDown));
+    assert_eq!(app.service_detail_scroll, 10);
+    app.handle_key(press(KeyCode::Char('J')));
+    assert_eq!(app.service_detail_scroll, 10);
+    app.handle_key(press(KeyCode::PageUp));
+    assert_eq!(app.service_detail_scroll, 10 - DETAIL_SCROLL_PAGE as u16);
+
+    app.service_detail_scroll = 99;
+    app.handle_key(press(KeyCode::Char('K')));
+    assert_eq!(app.service_detail_scroll, 9);
+
+    app.tab = Tab::Profiles;
+    app.profile_detail_max_scroll.set(3);
+    app.handle_key(press(KeyCode::Char('J')));
+    assert_eq!(app.profile_detail_scroll, 1);
+    app.handle_key(press(KeyCode::PageDown));
+    assert_eq!(app.profile_detail_scroll, 3);
+    app.handle_key(press(KeyCode::Char('K')));
+    assert_eq!(app.profile_detail_scroll, 2);
+}
+
+#[test]
+fn changing_selection_filters_reload_and_tabs_resets_detail_scroll() {
+    let mut app = app_with_services();
+    app.service_detail_max_scroll.set(10);
+
+    app.service_detail_scroll = 4;
+    app.handle_key(press(KeyCode::Down));
+    assert_eq!(app.service_detail_scroll, 0);
+
+    app.service_detail_scroll = 4;
+    app.handle_key(press(KeyCode::Up));
+    assert_eq!(app.service_detail_scroll, 0);
+
+    for key in ['f', 't', 's', 'v'] {
+        app.service_detail_scroll = 4;
+        app.handle_key(press(KeyCode::Char(key)));
+        assert_eq!(app.service_detail_scroll, 0, "{key}");
+    }
+
+    app.service_detail_scroll = 4;
+    app.handle_key(press(KeyCode::Char('/')));
+    app.handle_key(press(KeyCode::Char('a')));
+    assert_eq!(app.service_detail_scroll, 0);
+    app.handle_key(press(KeyCode::Enter));
+
+    app.tab = Tab::Profiles;
+    app.profile_detail_scroll = 4;
+    app.handle_key(press(KeyCode::Down));
+    assert_eq!(app.profile_detail_scroll, 0);
+
+    app.service_detail_scroll = 4;
+    app.profile_detail_scroll = 4;
+    let data = data_with_services(vec![service("only.service")], Vec::new());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender.send(data).expect("send data");
+    app.poll_data(&receiver);
+    assert_eq!(app.service_detail_scroll, 0);
+    assert_eq!(app.profile_detail_scroll, 0);
+
+    app.tab = Tab::Services;
+    app.service_detail_scroll = 4;
+    app.handle_key(press(KeyCode::Tab));
+    assert_eq!(app.service_detail_scroll, 0);
+    assert_eq!(app.tab, Tab::Autostart);
+}
+
+#[test]
+fn detail_scroll_keys_do_not_touch_the_analysis_scroll() {
+    let mut app = app_with_services();
+    app.tab = Tab::Analysis;
+    app.service_detail_max_scroll.set(10);
+
+    app.handle_key(press(KeyCode::Char('J')));
+    app.handle_key(press(KeyCode::Char('K')));
+    assert_eq!(app.service_detail_scroll, 0);
+    assert_eq!(app.analysis_scroll, 0);
+
+    app.handle_key(press(KeyCode::PageDown));
+    assert_eq!(app.service_detail_scroll, 0);
+    assert!(app.analysis_scroll > 0);
+}
