@@ -67,6 +67,8 @@ pub fn parse(path: &Path, contents: &str) -> AutostartEntry {
     // only when neither of them says otherwise.
     let mut gnome_enabled = true;
     let mut hidden = false;
+    let mut exec_delay = 0u32;
+    let mut gnome_delay: Option<u32> = None;
 
     for line in entry_lines(contents) {
         let line = line.trim();
@@ -74,10 +76,8 @@ pub fn parse(path: &Path, contents: &str) -> AutostartEntry {
             entry.name = value.to_string();
         } else if let Some(value) = line.strip_prefix("Exec=") {
             let (delay, command) = split_delay(value);
-            entry.exec = command;
-            if delay > 0 {
-                entry.delay = delay;
-            }
+            entry.exec = unescape_field_codes(&command);
+            exec_delay = delay;
         } else if let Some(value) = line.strip_prefix("Comment=") {
             entry.comment = value.to_string();
         } else if let Some(value) = line.strip_prefix("Icon=") {
@@ -89,16 +89,22 @@ pub fn parse(path: &Path, contents: &str) -> AutostartEntry {
         } else if let Some(value) = line.strip_prefix("X-GNOME-Autostart-Delay=")
             && let Ok(delay) = value.trim().parse()
         {
-            entry.delay = delay;
+            gnome_delay = Some(delay);
         }
     }
 
+    // X-GNOME-Autostart-Delay wins over the Exec wrapper regardless of the
+    // line order in the file.
+    entry.delay = gnome_delay.unwrap_or(exec_delay);
     entry.enabled = gnome_enabled && !hidden;
     entry
 }
 
 fn entry_lines(contents: &str) -> impl Iterator<Item = &str> {
-    let mut in_entry = true;
+    // A file without any group header is treated as one Desktop Entry (some
+    // tools write such files); once groups exist, only [Desktop Entry] counts.
+    let has_groups = contents.lines().any(|line| line.trim().starts_with('['));
+    let mut in_entry = !has_groups;
     contents.lines().filter(move |line| {
         let line = line.trim();
         if line.starts_with('[') {
@@ -175,10 +181,19 @@ fn unescape(command: &str, single_quoted: bool) -> String {
     out
 }
 
+fn escape_field_codes(command: &str) -> String {
+    command.replace('%', "%%")
+}
+
+fn unescape_field_codes(command: &str) -> String {
+    command.replace("%%", "%")
+}
+
 // The `Exec=` value: a `sh -c 'sleep N && cmd'` wrapper when there is a delay.
 fn exec_line(command: &str, delay: u32) -> String {
+    let command = escape_field_codes(command);
     if delay == 0 || command.trim().is_empty() {
-        return command.to_string();
+        return command;
     }
 
     let quoted = command.replace('\'', "'\\''");
@@ -320,11 +335,19 @@ fn update(contents: &str, entry: &AutostartEntry, enabled: bool, delay: u32) -> 
         .collect();
 
     if !missing.is_empty() {
-        let at = lines
+        match lines
             .iter()
             .position(|line| line.trim() == "[Desktop Entry]")
-            .map_or(lines.len(), |index| index + 1);
-        lines.splice(at..at, missing);
+        {
+            Some(index) => {
+                lines.splice(index + 1..index + 1, missing);
+            }
+            None => {
+                let mut block = vec!["[Desktop Entry]".to_string()];
+                block.extend(missing);
+                lines.splice(0..0, block);
+            }
+        }
     }
 
     let mut text = lines.join("\n");
@@ -563,6 +586,63 @@ mod tests {
             "{saved}"
         );
         assert!(parse(&path, &saved).enabled);
+    }
+
+    #[test]
+    fn stray_lines_before_the_first_group_are_ignored() {
+        let entry = parse(
+            Path::new("/tmp/p.desktop"),
+            "Name=Stray\nExec=stray\n[Other]\nName=Other\n\
+             [Desktop Entry]\nName=Right\nExec=app\n",
+        );
+
+        assert_eq!(entry.name, "Right");
+        assert_eq!(entry.exec, "app");
+    }
+
+    #[test]
+    fn saving_creates_a_missing_desktop_entry_group() {
+        let path = temp_entry("no-group", "Exec=app\n");
+        let entry = parse(&path, &fs::read_to_string(&path).expect("read"));
+
+        set_delay(&entry, 3).expect("save must succeed");
+        let saved = fs::read_to_string(&path).expect("read");
+        let _ = fs::remove_file(&path);
+
+        assert!(saved.starts_with("[Desktop Entry]\n"), "{saved}");
+        assert!(saved.contains("Exec=sh -c 'sleep 3 && app'\n"), "{saved}");
+        assert!(
+            saved.contains("X-GNOME-Autostart-enabled=true\n"),
+            "{saved}"
+        );
+    }
+
+    #[test]
+    fn percent_field_codes_round_trip() {
+        let entry = parse(
+            Path::new("/tmp/p.desktop"),
+            "[Desktop Entry]\nName=App\nExec=myapp 100%%\n",
+        );
+
+        assert_eq!(entry.exec, "myapp 100%");
+        assert_eq!(exec_line(&entry.exec, 0), "myapp 100%%");
+        assert_eq!(exec_line(&entry.exec, 5), "sh -c 'sleep 5 && myapp 100%%'");
+    }
+
+    #[test]
+    fn gnome_delay_wins_over_the_exec_wrapper_regardless_of_order() {
+        let first = parse(
+            Path::new("/tmp/p.desktop"),
+            "X-GNOME-Autostart-Delay=0\nExec=sh -c 'sleep 5 && app'\n",
+        );
+        assert_eq!(first.delay, 0);
+
+        let second = parse(
+            Path::new("/tmp/p.desktop"),
+            "Exec=sh -c 'sleep 5 && app'\nX-GNOME-Autostart-Delay=2\n",
+        );
+        assert_eq!(second.delay, 2);
+        assert_eq!(second.exec, "app");
     }
 
     #[test]
