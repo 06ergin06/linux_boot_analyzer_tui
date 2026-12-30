@@ -168,16 +168,29 @@ fn child_blocks_sigint(pid: u32) -> bool {
     fs::read_to_string(format!("/proc/{pid}/status")).is_ok_and(|status| sigint_blocked(&status))
 }
 
+pub fn has_cached_credentials() -> bool {
+    let mut command = Command::new("sudo");
+    command.args(["-n", "true"]).env("LC_ALL", "C");
+    process::output(command, None, Duration::from_secs(1))
+        .is_ok_and(|output| output.status.success())
+}
+
 pub fn run(args: &[&str], password: &str) -> Result<String, String> {
     let mut command = Command::new("sudo");
-    command.arg("-S");
+    let use_cached_credentials = password.is_empty();
+    if use_cached_credentials {
+        command.arg("-n");
+    } else {
+        command.arg("-S");
+    }
     command.args(args).env("LC_ALL", "C");
 
-    let input = format!("{password}\n");
-    let output = if pam_fprintd_enabled() {
+    let input = (!use_cached_credentials).then(|| format!("{password}\n"));
+    let output = if pam_fprintd_enabled() && !use_cached_credentials {
+        let input = input.as_deref().unwrap_or_default();
         let started = Instant::now();
         let mut blocked_since = None;
-        process::output_detached(command, Some(&input), SUDO_TIMEOUT, |pid| {
+        process::output_detached(command, Some(input), SUDO_TIMEOUT, |pid| {
             if started.elapsed() > FINGERPRINT_WATCH_WINDOW {
                 return false;
             }
@@ -189,7 +202,7 @@ pub fn run(args: &[&str], password: &str) -> Result<String, String> {
             since.elapsed() >= FINGERPRINT_CANCEL_DELAY
         })
     } else {
-        process::output(command, Some(&input), SUDO_TIMEOUT)
+        process::output(command, input.as_deref(), SUDO_TIMEOUT)
     }
     .map_err(|err| match err {
         process::Error::TimedOut => i18n::fill(i18n::t("err_timeout"), &["sudo"]),
@@ -217,11 +230,25 @@ pub fn is_auth_failure(message: &str) -> bool {
     lower.contains("incorrect password")
         || lower.contains("sorry, try again")
         || lower.contains("no password was provided")
+        || lower.contains("a password is required")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_fingerprint_prompt, loads_fprintd, sigint_blocked, strip_fingerprint_prompts};
+    use super::{
+        is_auth_failure, is_fingerprint_prompt, loads_fprintd, sigint_blocked,
+        strip_fingerprint_prompts,
+    };
+
+    #[test]
+    fn recognizes_sudo_auth_failures() {
+        assert!(is_auth_failure("Sorry, try again."));
+        assert!(is_auth_failure("1 incorrect password attempt"));
+        assert!(is_auth_failure("sudo: a password is required"));
+        assert!(!is_auth_failure(
+            "Failed to start docker.service: Unit not found"
+        ));
+    }
 
     #[test]
     fn fprintd_enabled_pam_stacks_are_detected() {

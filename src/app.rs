@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
@@ -18,6 +19,7 @@ use crate::{profiles, service_db};
 
 const MAX_DELAY: u32 = 600;
 const DETAIL_SCROLL_PAGE: i32 = 5;
+const PASSWORD_TTL: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -180,6 +182,8 @@ pub struct App {
     pub info: Option<InfoPane>,
     clipboard: Option<String>,
     password: Option<String>,
+    password_at: Option<Instant>,
+    cached_credentials: fn() -> bool,
     pending: Option<Pending>,
     command_tx: Sender<CommandOutcome>,
     command_rx: Receiver<CommandOutcome>,
@@ -232,6 +236,8 @@ impl App {
             info: None,
             clipboard: None,
             password: None,
+            password_at: None,
+            cached_credentials: privilege::has_cached_credentials,
             pending: None,
             command_tx,
             command_rx,
@@ -330,6 +336,7 @@ impl App {
                 self.running = false;
                 if privilege::is_auth_failure(&error) {
                     self.password = None;
+                    self.password_at = None;
                 }
                 self.notify(error, Level::Error);
                 self.reload_requested = true;
@@ -939,6 +946,7 @@ impl App {
             return;
         };
 
+        self.expire_password();
         let password = self.password.clone();
         let sender = self.command_tx.clone();
         if self.refuse_while_running() {
@@ -1021,6 +1029,7 @@ impl App {
         match key.code {
             KeyCode::Enter => {
                 self.password = Some(std::mem::take(&mut self.password_input));
+                self.password_at = Some(Instant::now());
                 self.run_pending();
             }
             KeyCode::Esc => {
@@ -1081,12 +1090,31 @@ impl App {
         self.overlay = Overlay::Confirm;
     }
 
+    fn expire_password(&mut self) {
+        if self
+            .password_at
+            .is_some_and(|at| at.elapsed() >= PASSWORD_TTL)
+        {
+            self.password = None;
+            self.password_at = None;
+        }
+    }
+
+    fn has_cached_credentials(&self) -> bool {
+        (self.cached_credentials)()
+    }
+
     fn run_pending(&mut self) {
+        self.expire_password();
         let Some(pending) = self.pending.as_ref() else {
             return;
         };
 
-        if pending.needs_password() && self.password.is_none() {
+        if needs_password_prompt(
+            pending.needs_password(),
+            self.password.is_some(),
+            self.has_cached_credentials(),
+        ) {
             self.password_input.clear();
             self.overlay = Overlay::Password;
             return;
@@ -1725,6 +1753,14 @@ fn execute_pending(pending: Pending, password: &str) -> CommandOutcome {
 
 fn ctrl_c(key: KeyEvent) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')
+}
+
+fn needs_password_prompt(
+    needs_password: bool,
+    has_password: bool,
+    cached_credentials: bool,
+) -> bool {
+    needs_password && !has_password && !cached_credentials
 }
 
 fn labelled(label: &str, value: &str) -> String {

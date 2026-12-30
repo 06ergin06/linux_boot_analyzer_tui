@@ -56,6 +56,7 @@ fn app_with_services() -> App {
         custom_profiles: Ok(Vec::new()),
     });
     app.service_type_filter = ServiceTypeFilter::All;
+    app.cached_credentials = || false;
     app
 }
 
@@ -1704,4 +1705,26 @@ fn a_blame_error_replaces_the_optimal_system_message() {
     assert!(text.contains("no bus"), "{text}");
     assert!(!text.contains("optimal state"), "{text}");
     assert!(app.optimizable_services().is_empty());
+}
+
+#[test]
+fn cached_sudo_credentials_skip_the_password_prompt() {
+    assert!(needs_password_prompt(true, false, false));
+    assert!(!needs_password_prompt(true, false, true));
+    assert!(!needs_password_prompt(true, true, false));
+    assert!(!needs_password_prompt(false, false, false));
+}
+
+#[test]
+fn an_expired_password_is_forgotten_and_a_fresh_one_is_kept() {
+    let mut app = app_with_services();
+    app.password = Some("secret".to_string());
+    app.password_at = Some(Instant::now());
+    app.expire_password();
+    assert_eq!(app.password.as_deref(), Some("secret"));
+
+    app.password_at = Some(Instant::now() - PASSWORD_TTL - Duration::from_secs(1));
+    app.expire_password();
+    assert!(app.password.is_none());
+    assert!(app.password_at.is_none());
 }
