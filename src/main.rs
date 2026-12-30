@@ -142,7 +142,7 @@ fn main() -> io::Result<()> {
 
     // `ratatui::run` switches the terminal into raw mode and the alternate
     // screen, and restores it afterwards even if the closure panics.
-    ratatui::run(|terminal| {
+    let result = ratatui::run(|terminal| {
         let (sender, receiver) = mpsc::channel();
         let mut app = App::new();
         app.report_dir = report_dir.clone();
@@ -155,6 +155,7 @@ fn main() -> io::Result<()> {
                 break;
             }
 
+            app.expire_password();
             app.poll_data(&receiver);
             app.poll_command();
             terminal.draw(|frame| ui::render(frame, &app))?;
@@ -190,10 +191,11 @@ fn main() -> io::Result<()> {
             }
         }
 
-        process::request_shutdown();
-        process::wait_for_children(Duration::from_millis(500));
         Ok(())
-    })
+    });
+    process::request_shutdown();
+    process::wait_for_children(Duration::from_millis(500));
+    result
 }
 
 #[cfg(test)]

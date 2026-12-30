@@ -1056,6 +1056,7 @@ impl App {
             KeyCode::Esc => {
                 self.overlay = Overlay::None;
                 self.pending = None;
+                self.password_input.clear();
             }
             KeyCode::Backspace => {
                 self.password_input.pop();
@@ -1129,7 +1130,7 @@ impl App {
         self.overlay = Overlay::Confirm;
     }
 
-    fn expire_password(&mut self) {
+    pub fn expire_password(&mut self) {
         if self
             .password_at
             .is_some_and(|at| at.elapsed() >= PASSWORD_TTL)

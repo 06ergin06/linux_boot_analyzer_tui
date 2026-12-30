@@ -2022,3 +2022,17 @@ fn reload_is_ignored_while_loading_or_running() {
     assert!(app.reload_requested);
     assert!(app.loading);
 }
+
+#[test]
+fn cancelling_the_password_prompt_clears_the_typed_input() {
+    let mut app = app_with_services();
+    app.overlay = Overlay::Password;
+    app.password_input = "secret".to_string();
+    app.pending = Some(Pending::Action(Action::Disable, "b.service".to_string()));
+
+    app.handle_key(press(KeyCode::Esc));
+
+    assert_eq!(app.overlay, Overlay::None);
+    assert!(app.pending.is_none());
+    assert!(app.password_input.is_empty());
+}
