@@ -2000,3 +2000,25 @@ fn quick_optimize_reports_a_blame_error_instead_of_nothing_to_optimize() {
     assert_eq!(app.overlay, Overlay::None);
     assert_eq!(app.message.as_deref(), Some("blame failed"));
 }
+
+#[test]
+fn reload_is_ignored_while_loading_or_running() {
+    let mut app = app_with_services();
+    app.loading = true;
+    app.handle_key(press(KeyCode::Char('r')));
+    assert!(!app.reload_requested);
+
+    app.loading = false;
+    app.running = true;
+    app.handle_key(press(KeyCode::Char('r')));
+    assert!(!app.reload_requested);
+    assert_eq!(
+        app.message.as_deref(),
+        Some("A command is already running.")
+    );
+
+    app.running = false;
+    app.handle_key(press(KeyCode::Char('r')));
+    assert!(app.reload_requested);
+    assert!(app.loading);
+}

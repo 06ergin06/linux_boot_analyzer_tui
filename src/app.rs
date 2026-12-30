@@ -923,7 +923,12 @@ impl App {
             KeyCode::Char(' ') => self.toggle_autostart(),
             KeyCode::Char('n') => self.begin_add_form(),
             KeyCode::Char('x') => self.remove_selected(),
-            KeyCode::Char('r') => self.reload_requested = true,
+            KeyCode::Char('r') if !self.loading => {
+                if !self.refuse_while_running() {
+                    self.loading = true;
+                    self.reload_requested = true;
+                }
+            }
             KeyCode::Char('l') => self.show_journal(),
             KeyCode::Char('d') => self.secondary_action(),
             KeyCode::Char('D') => self.show_dependencies(true),

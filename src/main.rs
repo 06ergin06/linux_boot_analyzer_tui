@@ -172,6 +172,7 @@ fn main() -> io::Result<()> {
 
             if app.reload_requested {
                 app.reload_requested = false;
+                app.loading = true;
                 let generation = app.next_load_generation();
                 spawn_loader(&sender, generation);
             }
