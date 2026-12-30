@@ -76,7 +76,7 @@ pub fn parse(path: &Path, contents: &str) -> AutostartEntry {
             entry.name = value.to_string();
         } else if let Some(value) = line.strip_prefix("Exec=") {
             let (delay, command) = split_delay(value);
-            entry.exec = unescape_field_codes(&command);
+            entry.exec = command;
             exec_delay = delay;
         } else if let Some(value) = line.strip_prefix("Comment=") {
             entry.comment = value.to_string();
@@ -181,19 +181,12 @@ fn unescape(command: &str, single_quoted: bool) -> String {
     out
 }
 
-fn escape_field_codes(command: &str) -> String {
-    command.replace('%', "%%")
-}
-
-fn unescape_field_codes(command: &str) -> String {
-    command.replace("%%", "%")
-}
-
 // The `Exec=` value: a `sh -c 'sleep N && cmd'` wrapper when there is a delay.
+// The command is kept verbatim: desktop field codes like `%U` and literal `%%`
+// must survive a toggle or delay edit unchanged.
 fn exec_line(command: &str, delay: u32) -> String {
-    let command = escape_field_codes(command);
     if delay == 0 || command.trim().is_empty() {
-        return command;
+        return command.to_string();
     }
 
     let quoted = command.replace('\'', "'\\''");
@@ -618,15 +611,24 @@ mod tests {
     }
 
     #[test]
-    fn percent_field_codes_round_trip() {
+    fn exec_field_codes_and_literal_percent_are_preserved() {
+        for value in ["myapp %U", "myapp %f %u", "myapp 100%%"] {
+            let contents = format!("[Desktop Entry]\nName=App\nExec={value}\n");
+            let entry = parse(Path::new("/tmp/p.desktop"), &contents);
+
+            assert_eq!(entry.exec, value);
+            assert_eq!(exec_line(&entry.exec, 0), value);
+        }
+
         let entry = parse(
             Path::new("/tmp/p.desktop"),
-            "[Desktop Entry]\nName=App\nExec=myapp 100%%\n",
+            "[Desktop Entry]\nName=App\nExec=myapp %U\n",
         );
-
-        assert_eq!(entry.exec, "myapp 100%");
-        assert_eq!(exec_line(&entry.exec, 0), "myapp 100%%");
-        assert_eq!(exec_line(&entry.exec, 5), "sh -c 'sleep 5 && myapp 100%%'");
+        assert_eq!(exec_line(&entry.exec, 5), "sh -c 'sleep 5 && myapp %U'");
+        assert_eq!(
+            split_delay(&exec_line(&entry.exec, 5)),
+            (5, "myapp %U".to_string())
+        );
     }
 
     #[test]
