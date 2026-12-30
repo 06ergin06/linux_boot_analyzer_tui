@@ -1911,3 +1911,34 @@ fn backup_and_profile_actions_need_service_data() {
     assert_eq!(app.overlay, Overlay::None);
     assert_eq!(app.message.as_deref(), Some("No data available."));
 }
+
+#[test]
+fn a_too_small_terminal_quits_from_an_open_overlay_search_or_info() {
+    let mut app = app_with_services();
+    app.too_small = true;
+    app.overlay = Overlay::Confirm;
+    app.pending = Some(Pending::RemoveBackup {
+        name: "x".to_string(),
+        path: PathBuf::from("/tmp/x.json"),
+    });
+    app.handle_key(press(KeyCode::Char('q')));
+    assert!(app.should_quit);
+    assert!(app.pending.is_some());
+
+    let mut app = app_with_services();
+    app.too_small = true;
+    app.searching = true;
+    app.handle_key(press(KeyCode::Esc));
+    assert!(app.should_quit);
+
+    let mut app = app_with_services();
+    app.too_small = true;
+    app.info = Some(InfoPane {
+        title: "Help".to_string(),
+        lines: vec!["line".to_string()],
+        scroll: 0,
+    });
+    app.handle_key(press(KeyCode::Char('q')));
+    assert!(app.should_quit);
+    assert!(app.info.is_some());
+}

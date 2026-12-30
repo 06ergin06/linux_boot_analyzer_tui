@@ -832,9 +832,13 @@ impl App {
             return;
         }
 
-        // While the terminal is too small only the notice is drawn, so a key
-        // must not reach a dialog the user cannot see and cannot confirm.
-        if self.too_small && !matches!(key.code, KeyCode::Char('q') | KeyCode::Esc) {
+        // While the terminal is too small only the notice is drawn: only the
+        // quit keys are answered, and they must not reach an invisible
+        // overlay, search box or info pane.
+        if self.too_small {
+            if matches!(key.code, KeyCode::Char('q') | KeyCode::Esc) {
+                self.should_quit = true;
+            }
             return;
         }
 
