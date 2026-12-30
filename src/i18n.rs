@@ -448,6 +448,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "Arka plan görevi beklenmedik şekilde başarısız oldu",
     ),
     (
+        "tui_enabled_warning",
+        "Enabled states could not be read: {}",
+        "Etkin durumlar okunamadı: {}",
+    ),
+    (
         "tui_nothing_to_optimize",
         "Nothing to optimize.",
         "Optimize edilecek bir şey yok.",

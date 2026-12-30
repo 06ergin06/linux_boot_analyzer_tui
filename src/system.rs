@@ -19,17 +19,20 @@ pub struct SystemData {
     pub boot: Result<BootSummary, String>,
     pub blame: Result<Vec<BlameEntry>, String>,
     pub services: Result<Vec<Service>, String>,
+    pub services_warning: Option<String>,
     pub autostart: Result<Vec<AutostartEntry>, String>,
     pub backups: Result<Vec<Backup>, String>,
     pub custom_profiles: Result<Vec<CustomProfile>, String>,
 }
 
 pub fn load() -> SystemData {
+    let (services, services_warning) = services();
     SystemData {
         info: system_info(),
         boot: boot_summary(),
         blame: blame(),
-        services: services(),
+        services,
+        services_warning,
         autostart: autostart::entries(),
         backups: backups::list(),
         custom_profiles: custom_profiles::list(),
@@ -181,19 +184,34 @@ pub fn is_listed_unit(name: &str) -> bool {
     LISTED_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
 }
 
-pub fn services() -> Result<Vec<Service>, String> {
+pub fn services() -> (Result<Vec<Service>, String>, Option<String>) {
     let units = run(
         "systemctl",
         &["list-units", "--all", "--no-pager", "--no-legend"],
-    )?;
-
+    );
     let files = run(
         "systemctl",
         &["list-unit-files", "--no-pager", "--no-legend"],
-    )
-    .unwrap_or_default();
+    );
+    build_services(units, files)
+}
 
-    Ok(merge_services(&units, parse_unit_file_states(&files)))
+fn build_services(
+    units: Result<String, String>,
+    files: Result<String, String>,
+) -> (Result<Vec<Service>, String>, Option<String>) {
+    let units = match units {
+        Ok(units) => units,
+        Err(error) => return (Err(error), None),
+    };
+    let (files, warning) = match files {
+        Ok(files) => (files, None),
+        Err(error) => (String::new(), Some(error)),
+    };
+    (
+        Ok(merge_services(&units, parse_unit_file_states(&files))),
+        warning,
+    )
 }
 
 const UNIT_MARKERS: &[char] = &['*', '●', '×'];
@@ -570,6 +588,22 @@ mod tests {
             exit_error("systemctl", "  \n"),
             "systemctl exited with an error"
         );
+    }
+
+    #[test]
+    fn a_failed_unit_file_listing_keeps_the_units_and_reports_a_warning() {
+        let units = Ok("● sshd.service loaded active running OpenSSH server\n".to_string());
+        let (services, warning) =
+            build_services(units, Err("systemctl exited with an error".to_string()));
+
+        let services = services.expect("unit listing still works");
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0].enabled, "unknown");
+        assert_eq!(warning.as_deref(), Some("systemctl exited with an error"));
+
+        let (services, warning) = build_services(Err("no bus".to_string()), Ok(String::new()));
+        assert_eq!(services, Err("no bus".to_string()));
+        assert_eq!(warning, None);
     }
 
     #[test]

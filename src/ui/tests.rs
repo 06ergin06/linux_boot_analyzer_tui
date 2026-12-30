@@ -31,6 +31,7 @@ fn sample_data() -> SystemData {
             description: "Network Manager".to_string(),
             enabled: "enabled".to_string(),
         }]),
+        services_warning: None,
         autostart: Ok(vec![AutostartEntry {
             path: std::path::PathBuf::from("/home/user/.config/autostart/example.desktop"),
             name: "Example App".to_string(),

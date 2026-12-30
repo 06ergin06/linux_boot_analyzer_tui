@@ -257,6 +257,7 @@ impl App {
                         return;
                     }
                 };
+                let warning = data.services_warning.clone();
                 let previous = self.selected_service().map(|service| service.name.clone());
                 self.data = Some(data);
                 self.loading = false;
@@ -271,6 +272,11 @@ impl App {
                     .unwrap_or(fallback);
                 self.service_detail_scroll = 0;
                 self.profile_detail_scroll = 0;
+
+                if let Some(warning) = warning {
+                    let text = i18n::fill(i18n::t("tui_enabled_warning"), &[&warning]);
+                    self.notify(text, Level::Error);
+                }
 
                 let autostart_count = self.autostart_entries().len();
                 self.autostart_selected = self
@@ -473,9 +479,15 @@ impl App {
             labelled(i18n::t("sys_kernel"), &data.info.kernel),
             labelled(i18n::t("sys_ram"), &data.info.ram),
             labelled(i18n::t("sys_uptime"), &data.info.uptime),
-            String::new(),
-            i18n::t("boot_suresi").to_string(),
         ];
+        if let Some(warning) = &data.services_warning {
+            lines.push(format!(
+                "  {}",
+                i18n::fill(i18n::t("tui_enabled_warning"), &[warning])
+            ));
+        }
+        lines.push(String::new());
+        lines.push(i18n::t("boot_suresi").to_string());
 
         match &data.boot {
             Ok(boot) => {

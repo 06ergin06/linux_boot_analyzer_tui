@@ -42,6 +42,7 @@ fn app_with_services() -> App {
                 enabled: "disabled".to_string(),
             },
         ]),
+        services_warning: None,
         autostart: Ok(vec![AutostartEntry {
             path: PathBuf::from("/tmp/example.desktop"),
             name: "Example".to_string(),
@@ -79,6 +80,7 @@ fn data_with_services(services: Vec<Service>, blame: Vec<BlameEntry>) -> SystemD
         boot: Err("n/a".to_string()),
         blame: Ok(blame),
         services: Ok(services),
+        services_warning: None,
         autostart: Ok(Vec::new()),
         backups: Ok(Vec::new()),
         custom_profiles: Ok(Vec::new()),
@@ -1643,4 +1645,29 @@ fn search_and_filters_only_work_on_the_services_tab() {
     assert_eq!(app.status_filter, status);
     assert_eq!(app.service_type_filter, type_filter);
     assert_eq!(app.sort, sort);
+}
+
+#[test]
+fn a_unit_file_listing_warning_is_shown_in_the_status_and_analysis() {
+    let mut app = app_with_services();
+    let mut data = data_with_services(vec![service("only.service")], Vec::new());
+    data.services_warning = Some("systemctl exited with an error: no bus".to_string());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender
+        .send(LoaderMessage {
+            generation: 0,
+            data: Ok(data),
+        })
+        .expect("send");
+
+    app.poll_data(&receiver);
+
+    assert_eq!(app.level, Level::Error);
+    assert!(
+        app.message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Enabled states could not be read")
+    );
+    assert!(app.analysis_lines().join("\n").contains("no bus"));
 }
