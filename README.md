@@ -96,7 +96,7 @@ screen. The common ones:
 
 | Key | Action |
 | --- | --- |
-| `q` / `Ctrl-C` | quit |
+| `q` / `Esc` / `Ctrl-C` | quit |
 | `Tab` | next tab (`1`–`5` jump to one) |
 | `?` | help |
 | `L` | change the language |

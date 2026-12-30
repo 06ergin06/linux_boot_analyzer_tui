@@ -927,7 +927,7 @@ impl App {
 
         let mut close = false;
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('l') => close = true,
+            KeyCode::Esc | KeyCode::Char('q') => close = true,
             KeyCode::Down | KeyCode::Char('j') => info.scroll = (info.scroll + 1).min(max_scroll),
             KeyCode::Up | KeyCode::Char('k') => info.scroll = info.scroll.saturating_sub(1),
             KeyCode::PageDown => info.scroll = (info.scroll + 10).min(max_scroll),
@@ -1521,6 +1521,7 @@ impl App {
             "tui_help_apply",
             "tui_help_custom_new",
             "tui_help_custom_delete",
+            "tui_help_profile_backup",
             "tui_help_backups",
             "tui_help_backup",
             "tui_help_restore",

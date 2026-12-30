@@ -1242,6 +1242,27 @@ fn help_opens_in_the_info_pane() {
     assert_eq!(info.title, "Help");
     assert!(info.lines.iter().any(|line| line.contains("switch tab")));
     assert!(info.lines.iter().any(|line| line.contains("jump straight")));
+    assert!(
+        info.lines
+            .iter()
+            .any(|line| line.contains("create a restore point from the current state"))
+    );
+}
+
+#[test]
+fn the_info_pane_closes_with_escape_or_q_only() {
+    let mut app = app_with_services();
+    app.info = Some(InfoPane {
+        title: "Log".to_string(),
+        lines: vec!["line".to_string()],
+        scroll: 0,
+    });
+
+    app.handle_key(press(KeyCode::Char('l')));
+    assert!(app.info.is_some());
+
+    app.handle_key(press(KeyCode::Esc));
+    assert!(app.info.is_none());
 }
 
 #[test]

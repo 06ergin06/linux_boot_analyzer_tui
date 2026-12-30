@@ -609,8 +609,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_backups",
-        "d: restore    x: delete    b: restore point",
-        "d: geri yükle    x: sil    b: geri dönüş noktası oluştur",
+        "Enter/a or d: restore    x: delete    b: restore point",
+        "Enter/a veya d: geri yükle    x: sil    b: geri dönüş noktası oluştur",
     ),
     (
         "tui_bar_global",
@@ -726,6 +726,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "tui_help_custom_delete",
         "  x                delete the selected custom profile",
         "  x                seçili özel profili sil",
+    ),
+    (
+        "tui_help_profile_backup",
+        "  b                create a restore point from the current state",
+        "  b                mevcut durumdan geri dönüş noktası oluştur",
     ),
     ("tui_help_backups", "Backups", "Geri Dönüş"),
     (
