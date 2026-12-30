@@ -90,13 +90,13 @@ fn parse_boot_summary(line: &str) -> Option<BootSummary> {
     }
     let total = match line.rsplit_once('=') {
         Some((_, total)) => total.trim().to_string(),
-        // "Startup finished in 22.713s" has no breakdown; the total is the
-        // last duration token.
+        // "Startup finished in 1min 5.678s" has no breakdown; the total is
+        // everything after the last " in ".
         None => line
-            .split_whitespace()
-            .last()
-            .map(str::to_string)
-            .unwrap_or_default(),
+            .rsplit_once(" in ")
+            .map_or(line, |(_, tail)| tail)
+            .trim()
+            .to_string(),
     };
     if total.is_empty() {
         return None;
@@ -168,7 +168,11 @@ fn parse_blame(output: &str) -> Vec<BlameEntry> {
 pub fn parse_duration_seconds(value: &str) -> f64 {
     let mut seconds = 0.0;
     for token in value.split_whitespace() {
-        if let Some(ms) = token.strip_suffix("ms") {
+        if let Some(us) = token.strip_suffix("us") {
+            seconds += us.parse::<f64>().unwrap_or_default() / 1_000_000.0;
+        } else if let Some(us) = token.strip_suffix("µs") {
+            seconds += us.parse::<f64>().unwrap_or_default() / 1_000_000.0;
+        } else if let Some(ms) = token.strip_suffix("ms") {
             seconds += ms.parse::<f64>().unwrap_or_default() / 1000.0;
         } else if let Some(minutes) = token.strip_suffix("min") {
             seconds += minutes.parse::<f64>().unwrap_or_default() * 60.0;
@@ -481,6 +485,18 @@ mod tests {
             parse_boot_summary("Startup finished in 22.713s").expect("summary without equals");
         assert_eq!(summary.total, "22.713s");
         assert_eq!(summary.detail, "Startup finished in 22.713s");
+
+        let minute_summary = parse_boot_summary("Startup finished in 1min 5.678s")
+            .expect("minute summary without equals");
+        assert_eq!(minute_summary.total, "1min 5.678s");
+    }
+
+    #[test]
+    fn parses_microsecond_durations() {
+        assert!((parse_duration_seconds("5us") - 0.000_005).abs() < 1e-12);
+        assert!((parse_duration_seconds("974us") - 0.000_974).abs() < 1e-12);
+        assert!((parse_duration_seconds("132µs") - 0.000_132).abs() < 1e-12);
+        assert!((parse_duration_seconds("1min 5us") - 60.000_005).abs() < 1e-9);
     }
 
     #[test]
