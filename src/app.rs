@@ -567,10 +567,9 @@ impl App {
             Some(Pending::Action(action, unit)) => {
                 i18n::fill(i18n::t(action.prompt_key()), &[unit])
             }
-            Some(Pending::Bulk { plan, .. }) => i18n::fill(
-                i18n::t("tui_prompt_bulk"),
-                &[&plan.disable.len().to_string()],
-            ),
+            Some(Pending::Bulk { plan, .. }) => {
+                i18n::fill(i18n::t("tui_prompt_bulk"), &[&plan.summary()])
+            }
             Some(Pending::RemoveAutostart { name, .. }) => {
                 i18n::fill(i18n::t("tui_remove_autostart"), &[name])
             }

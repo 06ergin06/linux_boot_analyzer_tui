@@ -324,8 +324,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_prompt_bulk",
-        "Disable {} recommended service(s)?",
-        "Önerilen {} servis kapatılsın mı?",
+        "Disable recommended services? ({})",
+        "Önerilen servisler kapatılsın mı? ({})",
     ),
     ("tui_prompt_confirm", "Confirm?", "Onayla?"),
     ("state", "State", "Durum"),
@@ -986,9 +986,15 @@ mod tests {
     }
 
     #[test]
-    fn turkish_prompt_puts_the_number_first_and_uses_servis() {
-        let prompt = fill(translation(Lang::Tr, "tui_prompt_bulk"), &["2"]);
-        assert_eq!(prompt, "Önerilen 2 servis kapatılsın mı?");
+    fn turkish_bulk_prompt_shows_the_plan_summary() {
+        let prompt = fill(
+            translation(Lang::Tr, "tui_prompt_bulk"),
+            &["enable 0 · start 0 · disable 2 · stop 1"],
+        );
+        assert_eq!(
+            prompt,
+            "Önerilen servisler kapatılsın mı? (enable 0 · start 0 · disable 2 · stop 1)"
+        );
     }
 
     fn turkish_lowercase(text: &str) -> String {

@@ -827,7 +827,7 @@ fn quick_optimize_asks_for_confirmation_on_the_analysis_tab() {
     assert_eq!(app.overlay, Overlay::Confirm);
     assert_eq!(
         app.confirmation_prompt(),
-        "Disable 1 recommended service(s)?"
+        "Disable recommended services? (enable 0 · start 0 · disable 1 · stop 1)"
     );
     match app.pending.as_ref() {
         Some(Pending::Bulk { plan, states }) => {
