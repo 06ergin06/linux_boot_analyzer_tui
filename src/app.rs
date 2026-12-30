@@ -358,7 +358,7 @@ impl App {
                 self.running = false;
                 self.pending = Some(Pending::Journal(unit));
                 self.password_input.clear();
-                self.overlay = Overlay::Password;
+                self.run_pending();
             }
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
         }
