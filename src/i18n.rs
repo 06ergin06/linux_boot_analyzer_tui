@@ -101,12 +101,27 @@ pub fn init() {
     set_lang(saved_language().unwrap_or_else(detect_language));
 }
 
-fn config_path() -> Option<PathBuf> {
+fn primary_config_path() -> Option<PathBuf> {
     crate::config::app_dir().map(|dir| dir.join("config.json"))
 }
 
+fn legacy_config_path() -> Option<PathBuf> {
+    crate::config::legacy_app_dir().map(|dir| dir.join("config.json"))
+}
+
 fn saved_language() -> Option<Lang> {
-    let contents = fs::read_to_string(config_path()?).ok()?;
+    saved_language_from([primary_config_path(), legacy_config_path()])
+}
+
+fn saved_language_from(paths: [Option<PathBuf>; 2]) -> Option<Lang> {
+    paths
+        .into_iter()
+        .flatten()
+        .find_map(|path| read_language(&path))
+}
+
+fn read_language(path: &std::path::Path) -> Option<Lang> {
+    let contents = fs::read_to_string(path).ok()?;
     let json: serde_json::Value = serde_json::from_str(&contents).ok()?;
     Lang::from_code(json.get("lang")?.as_str()?)
 }
@@ -134,14 +149,17 @@ fn detect_language_from(
 }
 
 pub fn save_preference(lang: Lang) {
-    let Some(path) = config_path() else {
-        return;
-    };
+    if let Some(path) = primary_config_path() {
+        save_language_to(&path, lang);
+    }
+}
+
+fn save_language_to(path: &std::path::Path, lang: Lang) {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
     let contents = format!("{{\n  \"lang\": \"{}\"\n}}\n", lang.code());
-    let _ = crate::file::write_atomic(&path, contents.as_bytes());
+    let _ = crate::file::write_atomic(path, contents.as_bytes());
 }
 
 const TRANSLATIONS: &[(&str, &str, &str)] = &[
@@ -1026,6 +1044,62 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn temp_config_dir(case: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("opencode-i18n-{case}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn saved_language_falls_back_to_the_legacy_config() {
+        let dir = temp_config_dir("legacy");
+        let primary = dir.join("bootfn-tui/config.json");
+        let legacy = dir.join("linux-boot-analyzer-tui/config.json");
+        std::fs::create_dir_all(legacy.parent().expect("parent")).expect("create legacy dir");
+        std::fs::write(&legacy, "{\"lang\": \"tr\"}\n").expect("write legacy");
+
+        assert_eq!(
+            saved_language_from([Some(primary.clone()), Some(legacy.clone())]),
+            Some(Lang::Tr)
+        );
+
+        std::fs::create_dir_all(primary.parent().expect("parent")).expect("create primary dir");
+        std::fs::write(&primary, "{\"lang\": \"en\"}\n").expect("write primary");
+        assert_eq!(
+            saved_language_from([Some(primary.clone()), Some(legacy.clone())]),
+            Some(Lang::En)
+        );
+
+        std::fs::write(&primary, "{ broken").expect("write broken");
+        assert_eq!(
+            saved_language_from([Some(primary.clone()), Some(legacy.clone())]),
+            Some(Lang::Tr)
+        );
+
+        std::fs::write(&primary, "{\"other\": true}\n").expect("write without lang");
+        assert_eq!(
+            saved_language_from([Some(primary), Some(legacy)]),
+            Some(Lang::Tr)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_language_to_writes_the_primary_config_atomically() {
+        let dir = temp_config_dir("save");
+        let path = dir.join("nested/config.json");
+
+        save_language_to(&path, Lang::Tr);
+
+        assert_eq!(
+            fs::read_to_string(&path).expect("read"),
+            "{\n  \"lang\": \"tr\"\n}\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

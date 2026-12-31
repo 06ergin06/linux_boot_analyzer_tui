@@ -72,11 +72,16 @@ fn dir() -> Option<PathBuf> {
     config::app_dir().map(|dir| dir.join("profiles"))
 }
 
+fn dirs() -> Vec<PathBuf> {
+    [config::app_dir(), config::legacy_app_dir()]
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join("profiles"))
+        .collect()
+}
+
 pub fn list() -> Result<Vec<CustomProfile>, String> {
-    let Some(dir) = dir() else {
-        return Ok(Vec::new());
-    };
-    list_in(&dir)
+    list_in(&dirs())
 }
 
 pub fn save(name: &str, services: &BTreeMap<String, String>) -> Result<PathBuf, String> {
@@ -118,40 +123,46 @@ pub fn form_rules(choices: &[RuleChoice]) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn list_in(dir: &Path) -> Result<Vec<CustomProfile>, String> {
-    let listing = match fs::read_dir(dir) {
-        Ok(listing) => listing,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => {
-            return Err(i18n::fill(
-                i18n::t("err_read_path"),
-                &[&dir.display().to_string(), &err.to_string()],
-            ));
-        }
-    };
-
+fn list_in(dirs: &[PathBuf]) -> Result<Vec<CustomProfile>, String> {
     let mut profiles = Vec::new();
-    for item in listing.flatten() {
-        let path = item.path();
-        let is_json = path
-            .extension()
-            .is_some_and(|extension| extension == "json");
-        if !is_json {
-            continue;
-        }
+    for dir in dirs {
+        let listing = match fs::read_dir(dir) {
+            Ok(listing) => listing,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                return Err(i18n::fill(
+                    i18n::t("err_read_path"),
+                    &[&dir.display().to_string(), &err.to_string()],
+                ));
+            }
+        };
+        for item in listing.flatten() {
+            let path = item.path();
+            let is_json = path
+                .extension()
+                .is_some_and(|extension| extension == "json");
+            if !is_json {
+                continue;
+            }
 
-        if let Ok(contents) = fs::read_to_string(&path)
-            && let Ok(file) = serde_json::from_str::<ProfileFile>(&contents)
-        {
-            profiles.push(CustomProfile {
-                name: file.name,
-                services: file.services,
-                path,
-            });
+            if let Ok(contents) = fs::read_to_string(&path)
+                && let Ok(file) = serde_json::from_str::<ProfileFile>(&contents)
+            {
+                profiles.push(CustomProfile {
+                    name: file.name,
+                    services: file.services,
+                    path,
+                });
+            }
         }
     }
 
-    profiles.sort_by_key(|profile| profile.name.to_lowercase());
+    profiles.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.path.cmp(&b.path))
+    });
     Ok(profiles)
 }
 
@@ -225,7 +236,7 @@ mod tests {
         let services = rules(&[("cups.service", "disable"), ("ssh.service", "enable")]);
 
         let path = save_in(&dir, "My Profile", &services).expect("save must succeed");
-        let listed = list_in(&dir).expect("list must succeed");
+        let listed = list_in(std::slice::from_ref(&dir)).expect("list must succeed");
         let _ = fs::remove_dir_all(&dir);
 
         assert_eq!(listed.len(), 1);
@@ -237,7 +248,12 @@ mod tests {
     #[test]
     fn a_missing_directory_has_no_profiles() {
         let dir = temp_dir("missing");
-        assert_eq!(list_in(&dir).expect("list must succeed").len(), 0);
+        assert_eq!(
+            list_in(std::slice::from_ref(&dir))
+                .expect("list must succeed")
+                .len(),
+            0
+        );
     }
 
     #[test]
@@ -248,7 +264,7 @@ mod tests {
         fs::write(dir.join("bad.json"), "{ not json").expect("write");
         fs::write(dir.join("notes.txt"), "ignore me").expect("write");
 
-        let listed = list_in(&dir).expect("list must succeed");
+        let listed = list_in(std::slice::from_ref(&dir)).expect("list must succeed");
         let _ = fs::remove_dir_all(&dir);
 
         assert_eq!(listed.len(), 1);
@@ -261,7 +277,7 @@ mod tests {
         save_in(&dir, "b profile", &BTreeMap::new()).expect("save");
         save_in(&dir, "A profile", &BTreeMap::new()).expect("save");
 
-        let listed = list_in(&dir).expect("list must succeed");
+        let listed = list_in(std::slice::from_ref(&dir)).expect("list must succeed");
         let _ = fs::remove_dir_all(&dir);
 
         let names: Vec<&str> = listed.iter().map(|profile| profile.name.as_str()).collect();
@@ -274,7 +290,7 @@ mod tests {
         save_in(&dir, "Same", &BTreeMap::new()).expect("save");
         let second = save_in(&dir, "Same", &BTreeMap::new()).expect("save");
 
-        let listed = list_in(&dir).expect("list must succeed");
+        let listed = list_in(std::slice::from_ref(&dir)).expect("list must succeed");
         let _ = fs::remove_dir_all(&dir);
 
         assert_eq!(listed.len(), 2);
@@ -308,8 +324,94 @@ mod tests {
         remove(&path).expect("remove must succeed");
 
         assert!(!path.exists());
-        assert_eq!(list_in(&dir).expect("list must succeed").len(), 0);
+        assert_eq!(
+            list_in(std::slice::from_ref(&dir))
+                .expect("list must succeed")
+                .len(),
+            0
+        );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_merges_primary_and_legacy_directories() {
+        let root = std::env::temp_dir().join("opencode-custom-profiles-merge");
+        let _ = fs::remove_dir_all(&root);
+        let primary = root.join("bootfn-tui/profiles");
+        let legacy = root.join("linux-boot-analyzer-tui/profiles");
+        fs::create_dir_all(&primary).expect("create primary");
+        fs::create_dir_all(&legacy).expect("create legacy");
+        fs::write(
+            primary.join("alpha.json"),
+            r#"{"name": "Alpha", "services": {"cups.service": "enable"}}"#,
+        )
+        .expect("write primary");
+        fs::write(
+            legacy.join("zeta.json"),
+            r#"{"name": "Zeta", "services": {"cups.service": "disable"}}"#,
+        )
+        .expect("write legacy");
+
+        let listed = list_in(&[primary.clone(), legacy.clone()]).expect("list must succeed");
+
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].name, "Alpha");
+        assert_eq!(listed[0].path, primary.join("alpha.json"));
+        assert_eq!(listed[1].name, "Zeta");
+        assert_eq!(listed[1].path, legacy.join("zeta.json"));
+
+        let legacy_only = list_in(std::slice::from_ref(&legacy)).expect("list legacy only");
+        assert_eq!(legacy_only.len(), 1);
+        assert_eq!(legacy_only[0].name, "Zeta");
+
+        let missing_primary = root.join("missing/bootfn-tui");
+        let with_missing_primary =
+            list_in(&[missing_primary, legacy.clone()]).expect("list with missing primary");
+        assert_eq!(with_missing_primary.len(), 1);
+        assert_eq!(with_missing_primary[0].name, "Zeta");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn duplicate_names_keep_both_profiles_in_path_order() {
+        let root = std::env::temp_dir().join("opencode-custom-profiles-duplicate");
+        let _ = fs::remove_dir_all(&root);
+        let primary = root.join("bootfn-tui/profiles");
+        let legacy = root.join("linux-boot-analyzer-tui/profiles");
+        fs::create_dir_all(&primary).expect("create primary");
+        fs::create_dir_all(&legacy).expect("create legacy");
+        let contents = r#"{"name": "Same", "services": {"cups.service": "enable"}}"#;
+        fs::write(primary.join("same.json"), contents).expect("write primary");
+        fs::write(legacy.join("same.json"), contents).expect("write legacy");
+
+        let listed = list_in(&[primary.clone(), legacy.clone()]).expect("list");
+
+        let mut expected = vec![primary.join("same.json"), legacy.join("same.json")];
+        expected.sort();
+        let actual: Vec<_> = listed.iter().map(|profile| profile.path.clone()).collect();
+        assert_eq!(actual, expected);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_writes_only_the_given_directory() {
+        let root = std::env::temp_dir().join("opencode-custom-profiles-write");
+        let _ = fs::remove_dir_all(&root);
+        let primary = root.join("primary");
+        let legacy = root.join("legacy");
+        fs::create_dir_all(&legacy).expect("create legacy");
+        fs::write(legacy.join("keep.json"), "keep").expect("write legacy");
+
+        let path = save_in(&primary, "New", &BTreeMap::new()).expect("save");
+
+        assert!(path.starts_with(&primary));
+        assert_eq!(
+            fs::read_to_string(legacy.join("keep.json")).expect("read legacy"),
+            "keep"
+        );
+        assert_eq!(fs::read_dir(&legacy).expect("read legacy dir").count(), 1);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

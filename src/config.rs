@@ -1,7 +1,10 @@
 //! Resolves the XDG config directory without falling back to the working directory.
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+pub const APP_DIR_NAME: &str = "bootfn-tui";
+pub const LEGACY_APP_DIR_NAME: &str = "linux-boot-analyzer-tui";
 
 pub fn base_dir() -> Option<PathBuf> {
     base_dir_from(
@@ -20,8 +23,16 @@ fn base_dir_from(xdg: Option<&OsStr>, home: Option<PathBuf>) -> Option<PathBuf> 
     home.map(|home| home.join(".config"))
 }
 
+fn app_dir_in(base: &Path, name: &str) -> PathBuf {
+    base.join(name)
+}
+
 pub fn app_dir() -> Option<PathBuf> {
-    base_dir().map(|base| base.join("linux-boot-analyzer-tui"))
+    base_dir().map(|base| app_dir_in(&base, APP_DIR_NAME))
+}
+
+pub fn legacy_app_dir() -> Option<PathBuf> {
+    base_dir().map(|base| app_dir_in(&base, LEGACY_APP_DIR_NAME))
 }
 
 pub fn autostart_dir() -> Option<PathBuf> {
@@ -46,7 +57,7 @@ fn state_dir_from(xdg: Option<&OsStr>, home: Option<PathBuf>) -> Option<PathBuf>
 }
 
 pub fn reports_dir() -> Option<PathBuf> {
-    state_dir().map(|base| base.join("linux-boot-analyzer-tui").join("reports"))
+    state_dir().map(|base| app_dir_in(&base, APP_DIR_NAME).join("reports"))
 }
 
 #[cfg(test)]
@@ -77,6 +88,16 @@ mod tests {
     #[test]
     fn missing_home_and_xdg_yields_none() {
         assert_eq!(base_dir_from(None, None), None);
+    }
+
+    #[test]
+    fn app_and_legacy_directories_have_distinct_names() {
+        let base = Path::new("/home/user/.config");
+        assert_eq!(app_dir_in(base, APP_DIR_NAME), base.join("bootfn-tui"));
+        assert_eq!(
+            app_dir_in(base, LEGACY_APP_DIR_NAME),
+            base.join("linux-boot-analyzer-tui")
+        );
     }
 
     #[test]

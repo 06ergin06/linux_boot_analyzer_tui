@@ -747,9 +747,7 @@ fn with_custom_profile(tab: Tab) -> App {
                 ("cups.service".to_string(), "disable".to_string()),
                 ("bluetooth.service".to_string(), "disable".to_string()),
             ]),
-            path: std::path::PathBuf::from(
-                "/home/user/.config/linux-boot-analyzer-tui/profiles/myprofile.json",
-            ),
+            path: std::path::PathBuf::from("/home/user/.config/bootfn-tui/profiles/myprofile.json"),
         }]);
     }
     app

@@ -34,45 +34,59 @@ fn dir() -> Option<PathBuf> {
     config::app_dir().map(|dir| dir.join("backups"))
 }
 
+fn dirs() -> Vec<PathBuf> {
+    [config::app_dir(), config::legacy_app_dir()]
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join("backups"))
+        .collect()
+}
+
 pub fn list() -> Result<Vec<Backup>, String> {
-    let Some(dir) = dir() else {
-        return Ok(Vec::new());
-    };
-    let listing = match fs::read_dir(&dir) {
-        Ok(listing) => listing,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => {
-            return Err(i18n::fill(
-                i18n::t("err_read_path"),
-                &[&dir.display().to_string(), &err.to_string()],
-            ));
-        }
-    };
+    list_in(&dirs())
+}
 
+fn list_in(dirs: &[PathBuf]) -> Result<Vec<Backup>, String> {
     let mut backups = Vec::new();
-    for item in listing.flatten() {
-        let path = item.path();
-        let is_backup = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("backup_") && name.ends_with(".json"));
-        if !is_backup {
-            continue;
-        }
+    for dir in dirs {
+        let listing = match fs::read_dir(dir) {
+            Ok(listing) => listing,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                return Err(i18n::fill(
+                    i18n::t("err_read_path"),
+                    &[&dir.display().to_string(), &err.to_string()],
+                ));
+            }
+        };
+        for item in listing.flatten() {
+            let path = item.path();
+            let is_backup = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("backup_") && name.ends_with(".json"));
+            if !is_backup {
+                continue;
+            }
 
-        if let Ok(contents) = fs::read_to_string(&path)
-            && let Ok(file) = serde_json::from_str::<BackupFile>(&contents)
-        {
-            backups.push(Backup {
-                timestamp: file.timestamp,
-                name: file.name,
-                services: file.services,
-                path,
-            });
+            if let Ok(contents) = fs::read_to_string(&path)
+                && let Ok(file) = serde_json::from_str::<BackupFile>(&contents)
+            {
+                backups.push(Backup {
+                    timestamp: file.timestamp,
+                    name: file.name,
+                    services: file.services,
+                    path,
+                });
+            }
         }
     }
 
-    backups.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+    backups.sort_by(|a, b| {
+        b.timestamp
+            .cmp(&a.timestamp)
+            .then_with(|| a.path.cmp(&b.path))
+    });
     Ok(backups)
 }
 
@@ -199,6 +213,102 @@ mod tests {
         assert!(first.path.exists());
         assert!(second.path.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_merges_the_primary_and_legacy_directories() {
+        let root = std::env::temp_dir().join("opencode-backups-merge");
+        let _ = fs::remove_dir_all(&root);
+        let primary = root.join("bootfn-tui/backups");
+        let legacy = root.join("linux-boot-analyzer-tui/backups");
+        fs::create_dir_all(&primary).expect("create primary");
+        fs::create_dir_all(&legacy).expect("create legacy");
+
+        let write_backup = |path: &Path, timestamp: &str, name: &str| {
+            let file = BackupFile {
+                timestamp: timestamp.to_string(),
+                name: name.to_string(),
+                services: BTreeMap::from([("cups.service".to_string(), "disabled".to_string())]),
+            };
+            fs::write(path, serde_json::to_string(&file).expect("encode backup"))
+                .expect("write backup");
+        };
+        write_backup(
+            &legacy.join("backup_2026-01-01_10-00-00.json"),
+            "2026-01-01_10-00-00",
+            "Old",
+        );
+        write_backup(
+            &primary.join("backup_2026-01-02_10-00-00.json"),
+            "2026-01-02_10-00-00",
+            "New",
+        );
+        fs::write(primary.join("not-a-backup.txt"), "x").expect("write stray");
+
+        let listed = list_in(&[primary.clone(), legacy.clone()]).expect("list backups");
+
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].name, "New");
+        assert_eq!(listed[1].name, "Old");
+        assert_eq!(
+            listed[1].path,
+            legacy.join("backup_2026-01-01_10-00-00.json")
+        );
+
+        let listed = list_in(std::slice::from_ref(&legacy)).expect("list legacy only");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "Old");
+
+        let missing_primary = root.join("missing/bootfn-tui");
+        let listed =
+            list_in(&[missing_primary, legacy.clone()]).expect("list with missing primary");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "Old");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn list_is_deterministic_for_equal_timestamps_and_skips_broken_files() {
+        let dir = std::env::temp_dir().join("opencode-backups-tie");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let file = BackupFile {
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            name: "Same".to_string(),
+            services: BTreeMap::new(),
+        };
+        let json = serde_json::to_string(&file).expect("encode");
+        fs::write(dir.join("backup_b.json"), &json).expect("write b");
+        fs::write(dir.join("backup_a.json"), &json).expect("write a");
+        fs::write(dir.join("backup_broken.json"), "{ bad").expect("write broken");
+
+        let listed = list_in(std::slice::from_ref(&dir)).expect("list backups");
+
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].path, dir.join("backup_a.json"));
+        assert_eq!(listed[1].path, dir.join("backup_b.json"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_writes_only_the_given_directory() {
+        let root = std::env::temp_dir().join("opencode-backups-write");
+        let _ = fs::remove_dir_all(&root);
+        let primary = root.join("primary");
+        let legacy = root.join("legacy");
+        fs::create_dir_all(&legacy).expect("create legacy");
+        fs::write(legacy.join("keep.json"), "keep").expect("write legacy");
+
+        let created = create_in(&primary, BTreeMap::new()).expect("create backup");
+
+        assert!(created.path.starts_with(&primary));
+        assert_eq!(
+            fs::read_to_string(legacy.join("keep.json")).expect("read legacy"),
+            "keep"
+        );
+        assert_eq!(fs::read_dir(&legacy).expect("read legacy dir").count(), 1);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
