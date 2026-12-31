@@ -1,14 +1,14 @@
 [package]
-name = "linux-boot-analyzer"
-version = "1.4.1"
+name = "bootfn-tui"
+version = "2.0.0"
 edition = "2024"
 # 1.88 is not a preference: let-chains (edition 2024) and ratatui 0.30 need it.
 rust-version = "1.88"
-description = "A terminal UI that analyses Linux boot time and manages systemd services"
+description = "BootFN TUI: a terminal UI that analyses Linux boot time and manages systemd services"
 license = "GPL-3.0-only"
 readme = "README.md"
-repository = "https://github.com/06ergin06/linux_boot_analyzer_tui"
-keywords = ["tui", "systemd", "boot", "ratatui", "linux"]
+repository = "https://github.com/06ergin06/bootfn-tui"
+keywords = ["tui", "systemd", "boot", "bootfn", "linux"]
 categories = ["command-line-utilities"]
 
 [dependencies]

@@ -1,5 +1,5 @@
-//! A terminal UI for analyzing boot time, rewritten from the Python
-//! `pardus-boot-analyzer` application.
+//! BootFN TUI: a terminal UI for analyzing boot time, originally a rewrite of
+//! the Python `pardus-boot-analyzer` application.
 
 mod app;
 mod autostart;
@@ -75,7 +75,7 @@ fn parse_cli(args: impl Iterator<Item = String>) -> Cli {
 fn print_help() {
     println!("{NAME} {VERSION}");
     println!();
-    println!("A terminal UI that analyses Linux boot time.");
+    println!("A terminal UI that analyses Linux boot time and manages systemd services.");
     println!();
     println!("Usage: {NAME} [OPTION]");
     println!();

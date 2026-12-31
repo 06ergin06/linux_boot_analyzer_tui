@@ -130,7 +130,7 @@ fn render_too_small(frame: &mut Frame) {
 fn render_tabs(frame: &mut Frame, app: &App, area: Rect) {
     let titles = Tab::ALL.iter().map(|tab| Line::from(tab.title()));
     let tabs = Tabs::new(titles)
-        .block(panel_titled(" Linux Boot Analyzer ".to_string()))
+        .block(panel_titled(" BootFN TUI ".to_string()))
         .select(app.tab.index())
         .highlight_style(Style::new().fg(ACCENT).bold().underlined())
         .divider("│")
