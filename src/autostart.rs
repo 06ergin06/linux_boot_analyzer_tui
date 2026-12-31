@@ -679,6 +679,20 @@ mod tests {
     }
 
     #[test]
+    fn removing_an_entry_moves_it_to_trash() {
+        let path = temp_entry("remove-trash", "[Desktop Entry]\nName=App\nExec=app\n");
+        let trash = std::env::temp_dir().join("opencode-autostart-remove-trash");
+        let _ = fs::remove_dir_all(&trash);
+
+        let moved = remove_to(&path, &trash).expect("remove entry");
+
+        assert!(!path.exists());
+        assert_eq!(moved, trash.join("opencode-autostart-remove-trash.desktop"));
+        assert!(moved.exists());
+        let _ = fs::remove_dir_all(&trash);
+    }
+
+    #[test]
     fn unique_path_uses_a_slugified_name() {
         let dir = Path::new("/nonexistent-autostart-dir");
         assert_eq!(

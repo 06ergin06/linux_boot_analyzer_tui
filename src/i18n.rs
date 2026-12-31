@@ -239,6 +239,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tui_sort", "sort", "sırala"),
     ("tui_search", "search", "ara"),
     ("tui_search_count", "{} results", "{} sonuç"),
+    ("tui_search_count_one", "{} result", "{} sonuç"),
     ("tui_sort_name", "name", "ad"),
     ("tui_sort_time", "boot time", "açılış süresi"),
     ("type_all", "All Types", "Tüm Türler"),
@@ -627,8 +628,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_autostart",
-        "space: enable/disable    d: delay    n: add    x: remove",
-        "boşluk: aç/kapat    d: gecikme    n: ekle    x: sil",
+        "space: enable/disable    d: delay    n: add    x: remove  J/K: scroll",
+        "boşluk: aç/kapat    d: gecikme    n: ekle    x: sil  J/K: kaydır",
     ),
     (
         "tui_bar_profiles",
@@ -637,8 +638,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_backups",
-        "Enter/a or d: restore    x: delete    b: restore point",
-        "Enter/a veya d: geri yükle    x: sil    b: geri dönüş noktası oluştur",
+        "Enter/a or d: restore    x: delete    b: restore point  J/K: scroll",
+        "Enter/a veya d: geri yükle    x: sil    b: geri dönüş noktası  J/K: kaydır",
     ),
     (
         "tui_bar_global",
@@ -719,8 +720,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_help_detail_scroll",
-        "  J/K or PgUp/PgDn  scroll details (Services, Profiles)",
-        "  J/K veya PgUp/PgDn  detayları kaydır (Servisler, Profiller)",
+        "  J/K or PgUp/PgDn  scroll details (Services, Profiles, Autostart, Backups)",
+        "  J/K veya PgUp/PgDn  detayları kaydır (Servisler, Profiller, Başlangıç, Geri Dönüş)",
     ),
     ("tui_help_analysis", "Analysis", "Analiz"),
     (
@@ -808,18 +809,18 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_remove_autostart",
-        "Remove autostart entry \"{}\"? It will be moved to trash: {}",
-        "\"{}\" otomatik başlatma kaydı kaldırılsın mı? Çöp kutusuna taşınacak: {}",
+        "Remove autostart entry \"{}\"? Trash: {} — file: {}",
+        "\"{}\" otomatik başlatma kaydı kaldırılsın mı? Çöp: {} — dosya: {}",
     ),
     (
         "tui_delete_backup_prompt",
-        "Delete backup \"{}\"? It will be moved to trash: {}",
-        "\"{}\" geri dönüş noktası silinsin mi? Çöp kutusuna taşınacak: {}",
+        "Delete backup \"{}\"? Trash: {} — file: {}",
+        "\"{}\" geri dönüş noktası silinsin mi? Çöp: {} — dosya: {}",
     ),
     (
         "tui_delete_profile_prompt",
-        "Delete the custom profile \"{}\"? It will be moved to trash: {}",
-        "\"{}\" özel profili silinsin mi? Çöp kutusuna taşınacak: {}",
+        "Delete the custom profile \"{}\"? Trash: {} — file: {}",
+        "\"{}\" özel profili silinsin mi? Çöp: {} — dosya: {}",
     ),
     (
         "tui_apply_profile_prompt",

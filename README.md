@@ -101,7 +101,7 @@ screen. The common ones:
 | --- | --- |
 | `q` / `Ctrl-C` | quit (when a dialog or search is open, `Esc` closes it first) |
 | `Tab` | next tab (`1`–`5` jump to one) |
-| `J` / `K` | scroll the detail pane (Services, Profiles) |
+| `J` / `K` | scroll the detail pane (Services, Profiles, Autostart, Backups) |
 | `PageUp` / `PageDown` | scroll the detail pane or the analysis page |
 | `?` | help |
 | `L` | change the language |

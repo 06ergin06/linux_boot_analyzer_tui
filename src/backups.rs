@@ -317,6 +317,24 @@ mod tests {
     }
 
     #[test]
+    fn removing_a_backup_moves_it_to_trash() {
+        let root = std::env::temp_dir().join("opencode-backups-remove");
+        let _ = fs::remove_dir_all(&root);
+        let backups = root.join("backups");
+        let trash = root.join("trash");
+        fs::create_dir_all(&backups).expect("create backups");
+        let path = backups.join("backup_2026-01-01_00-00-00.json");
+        fs::write(&path, "{}").expect("write backup");
+
+        let moved = remove_to(&path, &trash).expect("remove backup");
+
+        assert!(!path.exists());
+        assert_eq!(moved, trash.join("backup_2026-01-01_00-00-00.json"));
+        assert!(moved.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn unique_backup_names_get_a_counter_on_a_clash() {
         let dir = std::env::temp_dir().join("opencode-backups-clash");
         let _ = fs::remove_dir_all(&dir);

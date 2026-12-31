@@ -271,8 +271,13 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
     let times = app.blame_times();
 
     let detail = service_detail_lines(visible.get(app.selected).copied(), &app.query);
+    let filter_height = if app.searching || !app.query.is_empty() {
+        2
+    } else {
+        1
+    };
     let [filter_area, table_area, detail_area] = Layout::vertical([
-        Constraint::Length(1),
+        Constraint::Length(filter_height),
         Constraint::Min(3),
         Constraint::Length(service_detail_height(area.height)),
     ])
@@ -385,18 +390,31 @@ fn render_filter_bar(frame: &mut Frame, app: &App, visible_count: usize, area: R
         ));
     }
 
-    let (search, search_style) = if app.searching || !app.query.is_empty() {
-        (format!("/{}", app.query), Style::new().fg(ACCENT).bold())
-    } else {
-        (format!("/ {}", i18n::t("tui_search")), muted())
-    };
-    spans.push(Span::styled(search, search_style));
-
-    if !app.query.is_empty() {
-        let count = i18n::fill(i18n::t("tui_search_count"), &[&visible_count.to_string()]);
-        spans.push(Span::styled(format!("  {count}"), muted()));
+    if app.searching || !app.query.is_empty() {
+        let count_key = if visible_count == 1 {
+            "tui_search_count_one"
+        } else {
+            "tui_search_count"
+        };
+        let count = i18n::fill(i18n::t(count_key), &[&visible_count.to_string()]);
+        let search = Line::from(vec![
+            Span::styled(format!("/{}", app.query), Style::new().fg(ACCENT).bold()),
+            Span::styled(format!("  {count}"), muted()),
+        ]);
+        let [filters_area, search_area] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(area.height.saturating_sub(1)),
+        ])
+        .areas(area);
+        frame.render_widget(Paragraph::new(Line::from(spans)), filters_area);
+        frame.render_widget(Paragraph::new(search), search_area);
+        return;
     }
 
+    spans.push(Span::styled(
+        format!("/ {}", i18n::t("tui_search")),
+        muted(),
+    ));
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 

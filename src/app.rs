@@ -605,24 +605,33 @@ impl App {
             Some(Pending::Bulk { plan, .. }) => {
                 i18n::fill(i18n::t("tui_prompt_bulk"), &[&plan.summary()])
             }
-            Some(Pending::RemoveAutostart { name, path }) => i18n::fill(
-                i18n::t("tui_remove_autostart"),
-                &[name, &path.display().to_string()],
-            ),
+            Some(Pending::RemoveAutostart { name, path }) => {
+                let trash = trash_dir_display();
+                i18n::fill(
+                    i18n::t("tui_remove_autostart"),
+                    &[name, &trash, &path.display().to_string()],
+                )
+            }
             Some(Pending::ApplyProfile { plan, .. }) => {
                 i18n::fill(i18n::t("tui_apply_profile_prompt"), &[&plan.summary()])
             }
             Some(Pending::RestoreBackup(plan)) => {
                 i18n::fill(i18n::t("tui_restore_backup_prompt"), &[&plan.summary()])
             }
-            Some(Pending::RemoveBackup { name, path }) => i18n::fill(
-                i18n::t("tui_delete_backup_prompt"),
-                &[name, &path.display().to_string()],
-            ),
-            Some(Pending::RemoveCustomProfile { name, path }) => i18n::fill(
-                i18n::t("tui_delete_profile_prompt"),
-                &[name, &path.display().to_string()],
-            ),
+            Some(Pending::RemoveBackup { name, path }) => {
+                let trash = trash_dir_display();
+                i18n::fill(
+                    i18n::t("tui_delete_backup_prompt"),
+                    &[name, &trash, &path.display().to_string()],
+                )
+            }
+            Some(Pending::RemoveCustomProfile { name, path }) => {
+                let trash = trash_dir_display();
+                i18n::fill(
+                    i18n::t("tui_delete_profile_prompt"),
+                    &[name, &trash, &path.display().to_string()],
+                )
+            }
             Some(Pending::AddAutostart { .. })
             | Some(Pending::CreateBackup(..))
             | Some(Pending::Journal(_))
@@ -865,11 +874,11 @@ impl App {
             return;
         }
 
-        // While the terminal is too small only the notice is drawn: only the
-        // quit keys are answered, and they must not reach an invisible
-        // overlay, search box or info pane.
+        // While the terminal is too small only the notice is drawn: only q is
+        // answered (Ctrl-C already quits above), and it must not reach an
+        // invisible overlay, search box or info pane.
         if self.too_small {
-            if matches!(key.code, KeyCode::Char('q') | KeyCode::Esc) {
+            if key.code == KeyCode::Char('q') {
                 self.should_quit = true;
             }
             return;
@@ -1017,6 +1026,7 @@ impl App {
             {
                 self.handle_mouse_click(mouse.column, mouse.row, layout);
             }
+
             _ => {}
         }
     }
@@ -1051,6 +1061,7 @@ impl App {
         if rect_contains(layout.tabs, column, row) {
             if let Some(tab) = tab_at_column(column, layout.tabs) {
                 self.tab = tab;
+                self.searching = false;
                 self.reset_detail_scrolls();
             }
             return;
@@ -2023,6 +2034,12 @@ fn execute_pending(pending: Pending, password: &str) -> CommandOutcome {
 
 fn ctrl_c(key: KeyEvent) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')
+}
+
+fn trash_dir_display() -> String {
+    config::trash_dir()
+        .map(|dir| dir.display().to_string())
+        .unwrap_or_else(|| i18n::t("unknown").to_string())
 }
 
 fn scroll_by(scroll: &mut u16, max: u16, delta: i32) {

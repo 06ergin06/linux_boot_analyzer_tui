@@ -345,6 +345,9 @@ fn a_too_small_terminal_answers_only_the_quit_keys() {
     assert!(!app.should_quit);
 
     app.handle_key(press(KeyCode::Esc));
+    assert!(!app.should_quit);
+
+    app.handle_key(press(KeyCode::Char('q')));
     assert!(app.should_quit);
 }
 
@@ -1060,6 +1063,11 @@ fn backups_tab_deletes_the_selected_restore_point() {
     let prompt = app.confirmation_prompt();
     assert!(prompt.contains("backup-1"), "{prompt}");
     assert!(prompt.contains("/tmp/backup-1.json"), "{prompt}");
+    let trash = crate::config::trash_dir()
+        .expect("trash dir")
+        .display()
+        .to_string();
+    assert!(prompt.contains(&trash), "{prompt}");
 }
 
 #[test]
@@ -1936,6 +1944,8 @@ fn a_too_small_terminal_quits_from_an_open_overlay_search_or_info() {
     app.too_small = true;
     app.searching = true;
     app.handle_key(press(KeyCode::Esc));
+    assert!(!app.should_quit);
+    app.handle_key(press(KeyCode::Char('q')));
     assert!(app.should_quit);
 
     let mut app = app_with_services();
@@ -2203,4 +2213,83 @@ fn mouse_wheel_scrolls_an_open_info_pane() {
 
     app.handle_mouse(mouse_event(MouseEventKind::ScrollUp, 1, 1));
     assert_eq!(app.info.as_ref().map(|info| info.scroll), Some(0));
+}
+
+#[test]
+fn clicking_a_tab_leaves_search_mode() {
+    let mut app = app_with_services();
+    app.searching = true;
+    app.query = "a".to_string();
+    app.layout.set(UiLayout {
+        tabs: Rect::new(1, 1, 78, 1),
+        ..UiLayout::default()
+    });
+
+    app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 50, 1));
+
+    assert_eq!(app.tab, Tab::Backups);
+    assert!(!app.searching);
+}
+
+#[test]
+fn mouse_click_uses_the_table_offset_and_second_profile_list() {
+    let mut app = app_with_services();
+    for index in 0..12 {
+        add_service_with(
+            &mut app,
+            &format!("s{index:02}.service"),
+            "inactive",
+            "dead",
+            "disabled",
+        );
+    }
+    app.layout.set(UiLayout {
+        tabs: Rect::new(1, 1, 78, 1),
+        list: Rect::new(0, 4, 80, 12),
+        list_offset: 10,
+        ..UiLayout::default()
+    });
+    app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 5, 6));
+    assert_eq!(app.selected, 10);
+
+    add_custom_profile(&mut app, "Mine", &[("cups.service", "disable")]);
+    app.tab = Tab::Profiles;
+    let builtin = profiles::ids().len() as u16;
+    app.profiles_selected = 0;
+    app.layout.set(UiLayout {
+        tabs: Rect::new(1, 1, 78, 1),
+        list: Rect::new(0, 4, 80, 8),
+        second_list: Rect::new(0, 12, 80, 6),
+        ..UiLayout::default()
+    });
+    app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 5, 14));
+    assert_eq!(app.profiles_selected, builtin as usize);
+}
+
+#[test]
+fn analysis_wheel_scrolls_and_clicks_are_ignored_while_blocked() {
+    let mut app = app_with_services();
+    app.tab = Tab::Analysis;
+    app.analysis_max_scroll.set(30);
+    app.handle_mouse(mouse_event(MouseEventKind::ScrollDown, 5, 10));
+    assert_eq!(app.analysis_scroll, 3);
+
+    let mut app = app_with_services();
+    app.tab = Tab::Analysis;
+    app.overlay = Overlay::Confirm;
+    app.layout.set(UiLayout {
+        tabs: Rect::new(1, 1, 78, 1),
+        ..UiLayout::default()
+    });
+    app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 50, 1));
+    assert_eq!(app.tab, Tab::Analysis);
+
+    let mut app = app_with_services();
+    app.too_small = true;
+    app.layout.set(UiLayout {
+        tabs: Rect::new(1, 1, 78, 1),
+        ..UiLayout::default()
+    });
+    app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 50, 1));
+    assert_eq!(app.tab, Tab::Services);
 }

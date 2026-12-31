@@ -945,8 +945,15 @@ fn search_matches_are_highlighted_and_counted() {
 
     let mut app = loaded_app(Tab::Services);
     app.query = "network".to_string();
-    let text = render_to_string(&app, 120, 24);
-    assert!(text.contains("1 results"), "{text}");
+    let text = render_to_string(&app, 80, 24);
+    assert!(text.contains("/network"), "{text}");
+    assert!(text.contains("1 result"), "{text}");
+    assert!(!text.contains("1 results"), "{text}");
+
+    app.query = "zzz".to_string();
+    let text = render_to_string(&app, 80, 24);
+    assert!(text.contains("/zzz"), "{text}");
+    assert!(text.contains("0 results"), "{text}");
 }
 
 #[test]

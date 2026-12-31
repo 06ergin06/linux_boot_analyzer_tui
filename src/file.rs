@@ -74,11 +74,15 @@ pub fn move_to_trash(path: &Path, trash_dir: &Path) -> io::Result<PathBuf> {
         .and_then(|name| name.to_str())
         .unwrap_or("file");
     let target = unique_file_path(trash_dir, file_name);
-    if let Err(err) = fs::rename(path, &target) {
-        if fs::copy(path, &target).is_err() {
-            return Err(err);
+    if fs::rename(path, &target).is_err() {
+        if let Err(copy_err) = fs::copy(path, &target) {
+            let _ = fs::remove_file(&target);
+            return Err(copy_err);
         }
-        fs::remove_file(path)?;
+        if let Err(remove_err) = fs::remove_file(path) {
+            let _ = fs::remove_file(&target);
+            return Err(remove_err);
+        }
     }
     Ok(target)
 }
@@ -147,6 +151,19 @@ mod tests {
         assert_eq!(moved_second, trash.join("backup-1.json"));
         assert_eq!(fs::read_to_string(&moved_second).expect("read"), "second");
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_to_trash_reports_a_missing_file_without_leaving_a_copy() {
+        let dir = temp_dir("trash-missing");
+        let trash = dir.join("trash");
+
+        let error =
+            move_to_trash(&dir.join("missing.json"), &trash).expect_err("a missing file must fail");
+
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(fs::read_dir(&trash).expect("trash dir").next().is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 
