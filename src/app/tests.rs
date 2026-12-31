@@ -2133,3 +2133,74 @@ fn autostart_and_backup_details_scroll_and_reset_with_selection() {
     app.handle_key(press(KeyCode::Up));
     assert_eq!(app.backup_detail_scroll, 0);
 }
+
+fn mouse_event(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::empty(),
+    }
+}
+
+#[test]
+fn mouse_click_switches_tabs() {
+    let mut app = app_with_services();
+    app.tab = Tab::Analysis;
+    app.layout.set(UiLayout {
+        tabs: Rect::new(1, 1, 78, 1),
+        ..UiLayout::default()
+    });
+
+    app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 50, 1));
+    assert_eq!(app.tab, Tab::Backups);
+
+    app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 3, 1));
+    assert_eq!(app.tab, Tab::Analysis);
+}
+
+#[test]
+fn mouse_click_selects_a_row_and_wheel_scrolls_list_and_detail() {
+    let mut app = app_with_services();
+    app.layout.set(UiLayout {
+        tabs: Rect::new(1, 1, 78, 1),
+        list: Rect::new(0, 4, 80, 10),
+        detail: Rect::new(0, 14, 80, 9),
+        ..UiLayout::default()
+    });
+    app.service_detail_max_scroll.set(10);
+
+    app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 5, 6));
+    assert_eq!(app.selected, 0);
+    app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 5, 7));
+    assert_eq!(app.selected, 1);
+    assert_eq!(
+        app.selected_service().map(|service| service.name.as_str()),
+        Some("a.service")
+    );
+
+    app.handle_mouse(mouse_event(MouseEventKind::ScrollUp, 5, 7));
+    assert_eq!(app.selected, 0);
+
+    app.handle_mouse(mouse_event(MouseEventKind::ScrollDown, 5, 15));
+    assert_eq!(app.service_detail_scroll, 3);
+    app.handle_mouse(mouse_event(MouseEventKind::ScrollUp, 5, 15));
+    assert_eq!(app.service_detail_scroll, 0);
+}
+
+#[test]
+fn mouse_wheel_scrolls_an_open_info_pane() {
+    let mut app = app_with_services();
+    app.info = Some(InfoPane {
+        title: "Help".to_string(),
+        lines: vec!["line".to_string()],
+        scroll: 0,
+    });
+    app.info_max_scroll.set(10);
+
+    app.handle_mouse(mouse_event(MouseEventKind::ScrollDown, 1, 1));
+    assert_eq!(app.info.as_ref().map(|info| info.scroll), Some(3));
+
+    app.handle_mouse(mouse_event(MouseEventKind::ScrollUp, 1, 1));
+    assert_eq!(app.info.as_ref().map(|info| info.scroll), Some(0));
+}

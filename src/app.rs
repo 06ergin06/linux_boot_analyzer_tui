@@ -5,7 +5,10 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::Rect;
 
 use crate::autostart::{self, AutostartEntry};
 use crate::backups::{self, Backup};
@@ -59,6 +62,16 @@ pub enum Level {
     Info,
     Success,
     Error,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UiLayout {
+    pub tabs: Rect,
+    pub list: Rect,
+    pub second_list: Rect,
+    pub detail: Rect,
+    pub list_offset: u16,
+    pub second_list_offset: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,6 +198,7 @@ pub struct App {
     pub level: Level,
     pub running: bool,
     pub too_small: bool,
+    pub layout: Cell<UiLayout>,
     pub info: Option<InfoPane>,
     clipboard: Option<String>,
     password: Option<String>,
@@ -245,6 +259,7 @@ impl App {
             level: Level::Info,
             running: false,
             too_small: false,
+            layout: Cell::new(UiLayout::default()),
             info: None,
             clipboard: None,
             password: None,
@@ -952,25 +967,137 @@ impl App {
     }
 
     fn handle_info_key(&mut self, key: KeyEvent) {
+        if self.info.is_none() {
+            return;
+        }
+        let max_scroll = self.info_max_scroll.get();
+
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => self.info = None,
+            KeyCode::Down | KeyCode::Char('j') => self.scroll_info(1),
+            KeyCode::Up | KeyCode::Char('k') => self.scroll_info(-1),
+            KeyCode::PageDown => self.scroll_info(10),
+            KeyCode::PageUp => self.scroll_info(-10),
+            KeyCode::Home | KeyCode::Char('g') => {
+                if let Some(info) = self.info.as_mut() {
+                    info.scroll = 0;
+                }
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                if let Some(info) = self.info.as_mut() {
+                    info.scroll = max_scroll;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn scroll_info(&mut self, delta: i32) {
+        let max = self.info_max_scroll.get();
         let Some(info) = self.info.as_mut() else {
             return;
         };
-        let max_scroll = self.info_max_scroll.get();
+        scroll_by(&mut info.scroll, max, delta);
+    }
 
-        let mut close = false;
-        match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => close = true,
-            KeyCode::Down | KeyCode::Char('j') => info.scroll = (info.scroll + 1).min(max_scroll),
-            KeyCode::Up | KeyCode::Char('k') => info.scroll = info.scroll.saturating_sub(1),
-            KeyCode::PageDown => info.scroll = (info.scroll + 10).min(max_scroll),
-            KeyCode::PageUp => info.scroll = info.scroll.saturating_sub(10),
-            KeyCode::Home | KeyCode::Char('g') => info.scroll = 0,
-            KeyCode::End | KeyCode::Char('G') => info.scroll = max_scroll,
+    pub fn handle_mouse(&mut self, mouse: MouseEvent) {
+        if self.too_small {
+            return;
+        }
+        let layout = self.layout.get();
+        match mouse.kind {
+            MouseEventKind::ScrollDown => {
+                self.handle_mouse_scroll(1, mouse.column, mouse.row, layout)
+            }
+            MouseEventKind::ScrollUp => {
+                self.handle_mouse_scroll(-1, mouse.column, mouse.row, layout)
+            }
+            MouseEventKind::Down(MouseButton::Left)
+                if self.overlay == Overlay::None && self.info.is_none() =>
+            {
+                self.handle_mouse_click(mouse.column, mouse.row, layout);
+            }
             _ => {}
         }
+    }
 
-        if close {
-            self.info = None;
+    fn handle_mouse_scroll(&mut self, delta: i32, column: u16, row: u16, layout: UiLayout) {
+        if self.info.is_some() {
+            self.scroll_info(delta * 3);
+            return;
+        }
+        if self.overlay != Overlay::None {
+            return;
+        }
+        if self.tab == Tab::Analysis {
+            self.scroll_analysis(delta * 3);
+            return;
+        }
+        if rect_contains(layout.detail, column, row) {
+            self.scroll_detail(delta * 3);
+            return;
+        }
+        if rect_contains(layout.list, column, row) || rect_contains(layout.second_list, column, row)
+        {
+            if delta > 0 {
+                self.move_down();
+            } else {
+                self.move_up();
+            }
+        }
+    }
+
+    fn handle_mouse_click(&mut self, column: u16, row: u16, layout: UiLayout) {
+        if rect_contains(layout.tabs, column, row) {
+            if let Some(tab) = tab_at_column(column, layout.tabs) {
+                self.tab = tab;
+                self.reset_detail_scrolls();
+            }
+            return;
+        }
+
+        match self.tab {
+            Tab::Services => {
+                if let Some(index) = row_index(layout.list, layout.list_offset, column, row)
+                    && index < self.visible_services().len()
+                {
+                    self.selected = index;
+                    self.service_detail_scroll = 0;
+                }
+            }
+            Tab::Autostart => {
+                if let Some(index) = row_index(layout.list, layout.list_offset, column, row)
+                    && index < self.autostart_entries().len()
+                {
+                    self.autostart_selected = index;
+                    self.autostart_detail_scroll = 0;
+                }
+            }
+            Tab::Profiles => {
+                if let Some(index) = row_index(layout.list, layout.list_offset, column, row)
+                    && index < profiles::ids().len()
+                {
+                    self.profiles_selected = index;
+                    self.profile_detail_scroll = 0;
+                } else if let Some(index) =
+                    row_index(layout.second_list, layout.second_list_offset, column, row)
+                {
+                    let index = profiles::ids().len() + index;
+                    if index < self.profile_count() {
+                        self.profiles_selected = index;
+                        self.profile_detail_scroll = 0;
+                    }
+                }
+            }
+            Tab::Backups => {
+                if let Some(index) = row_index(layout.list, layout.list_offset, column, row)
+                    && index < self.backups().len()
+                {
+                    self.backups_selected = index;
+                    self.backup_detail_scroll = 0;
+                }
+            }
+            Tab::Analysis => {}
         }
     }
 
@@ -1589,6 +1716,7 @@ impl App {
             "tui_help_page",
             "tui_help_language",
             "tui_help_info",
+            "tui_help_mouse",
             "",
             "tui_help_services",
             "tui_help_view",
@@ -1900,6 +2028,44 @@ fn ctrl_c(key: KeyEvent) -> bool {
 fn scroll_by(scroll: &mut u16, max: u16, delta: i32) {
     let current = (*scroll).min(max);
     *scroll = (i32::from(current) + delta).clamp(0, i32::from(max)) as u16;
+}
+
+fn rect_contains(rect: Rect, column: u16, row: u16) -> bool {
+    column >= rect.x
+        && column < rect.x.saturating_add(rect.width)
+        && row >= rect.y
+        && row < rect.y.saturating_add(rect.height)
+}
+
+fn row_index(rect: Rect, offset: u16, column: u16, row: u16) -> Option<usize> {
+    if !rect_contains(rect, column, row) || rect.height < 3 {
+        return None;
+    }
+    let rows_top = rect.y.saturating_add(2);
+    let rows_bottom = rect.y.saturating_add(rect.height).saturating_sub(1);
+    if row < rows_top || row >= rows_bottom {
+        return None;
+    }
+    Some(offset as usize + (row - rows_top) as usize)
+}
+
+fn tab_at_column(column: u16, area: Rect) -> Option<Tab> {
+    if !rect_contains(area, column, area.y) {
+        return None;
+    }
+    let mut x = area.x;
+    for (index, tab) in Tab::ALL.iter().enumerate() {
+        let title_width = tab.title().chars().count() as u16;
+        let start = x;
+        x = x.saturating_add(1 + title_width + 1);
+        if column >= start && column < x {
+            return Some(*tab);
+        }
+        if index + 1 < Tab::ALL.len() {
+            x = x.saturating_add(1);
+        }
+    }
+    None
 }
 
 fn labelled(label: &str, value: &str) -> String {

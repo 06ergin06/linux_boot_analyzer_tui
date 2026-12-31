@@ -54,6 +54,21 @@ fn install_signal_handlers() {
     }
 }
 
+struct MouseCapture;
+
+impl MouseCapture {
+    fn enable() -> io::Result<Self> {
+        crossterm::execute!(io::stdout(), crossterm::event::EnableMouseCapture)?;
+        Ok(MouseCapture)
+    }
+}
+
+impl Drop for MouseCapture {
+    fn drop(&mut self) {
+        let _ = crossterm::execute!(io::stdout(), crossterm::event::DisableMouseCapture);
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cli {
     Run,
@@ -142,6 +157,7 @@ fn main() -> io::Result<()> {
 
     i18n::init();
     install_signal_handlers();
+    let _mouse = MouseCapture::enable()?;
 
     // `ratatui::run` switches the terminal into raw mode and the alternate
     // screen, and restores it afterwards even if the closure panics.
@@ -176,11 +192,11 @@ fn main() -> io::Result<()> {
             }
 
             match event::poll(EVENT_POLL) {
-                Ok(true) => {
-                    if let Event::Key(key) = event::read()? {
-                        app.handle_key(key);
-                    }
-                }
+                Ok(true) => match event::read()? {
+                    Event::Key(key) => app.handle_key(key),
+                    Event::Mouse(mouse) => app.handle_mouse(mouse),
+                    _ => {}
+                },
                 Ok(false) => {}
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
                 Err(err) => return Err(err),

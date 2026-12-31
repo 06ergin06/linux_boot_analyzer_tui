@@ -681,6 +681,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "  Info panes       j/k or Up/Down scroll, PgUp/PgDn page, g/G top/end, Esc/q close",
         "  Bilgi panelleri  j/k veya Yukarı/Aşağı kaydır, PgUp/PgDn sayfa, g/G baş/son, Esc/q kapat",
     ),
+    (
+        "tui_help_mouse",
+        "  Mouse             click a tab or row, wheel scrolls lists and details",
+        "  Fare              sekmeye/satıra tıkla, tekerlek listeleri ve detayları kaydırır",
+    ),
     ("tui_help_services", "Services", "Servisler"),
     (
         "tui_help_view",

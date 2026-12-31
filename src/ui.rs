@@ -6,7 +6,7 @@ use ratatui::widgets::{
     Block, Cell, Clear, List, ListState, Paragraph, Row, Table, TableState, Tabs, Wrap,
 };
 
-use crate::app::{App, Level, Overlay, Tab, is_locked_enabled_state};
+use crate::app::{App, Level, Overlay, Tab, UiLayout, is_locked_enabled_state};
 use crate::autostart::AutostartEntry;
 use crate::custom_profiles::{self, CustomProfile};
 use crate::i18n;
@@ -87,11 +87,28 @@ pub fn render(frame: &mut Frame, app: &App) {
     ])
     .areas(frame.area());
 
+    let tabs = Rect {
+        x: header.x.saturating_add(1),
+        y: header.y.saturating_add(1),
+        width: header.width.saturating_sub(2),
+        height: 1,
+    };
+    app.layout.set(UiLayout {
+        tabs,
+        ..UiLayout::default()
+    });
+
     render_tabs(frame, app, header);
     render_body(frame, app, body);
     render_footer(frame, app, footer);
     render_info(frame, app);
     render_overlay(frame, app);
+}
+
+fn update_layout(app: &App, update: impl FnOnce(&mut UiLayout)) {
+    let mut layout = app.layout.get();
+    update(&mut layout);
+    app.layout.set(layout);
 }
 
 fn render_too_small(frame: &mut Frame) {
@@ -167,6 +184,10 @@ fn render_analysis(frame: &mut Frame, app: &App, area: Rect) {
             .scroll((scroll, 0)),
         area,
     );
+    update_layout(app, |layout| {
+        layout.list = area;
+        layout.detail = Rect::default();
+    });
 }
 
 fn analysis_line(line: &str) -> Line<'static> {
@@ -316,6 +337,14 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
 
     let mut state = TableState::default().with_selected(app.selected);
     frame.render_stateful_widget(table, table_area, &mut state);
+    let list_offset = state.offset() as u16;
+
+    update_layout(app, |layout| {
+        layout.list = table_area;
+        layout.list_offset = list_offset;
+        layout.second_list = Rect::default();
+        layout.detail = detail_area;
+    });
 
     let (total_rows, visible_rows) = detail_metrics(&detail, detail_area);
     let max_scroll = total_rows.saturating_sub(visible_rows);
@@ -608,6 +637,14 @@ fn render_autostart(frame: &mut Frame, app: &App, area: Rect) {
 
     let mut state = TableState::default().with_selected(app.autostart_selected);
     frame.render_stateful_widget(table, list_area, &mut state);
+    let list_offset = state.offset() as u16;
+
+    update_layout(app, |layout| {
+        layout.list = list_area;
+        layout.list_offset = list_offset;
+        layout.second_list = Rect::default();
+        layout.detail = detail_area;
+    });
 
     let (total_rows, visible_rows) = detail_metrics(&detail, detail_area);
     let max_scroll = total_rows.saturating_sub(visible_rows);
@@ -727,9 +764,16 @@ fn render_profiles(frame: &mut Frame, app: &App, area: Rect) {
     let [builtin_area, custom_area] =
         Layout::vertical([Constraint::Length(builtin_rows), Constraint::Min(4)]).areas(list_area);
 
-    render_profile_list(frame, app, builtin_area);
-    render_custom_profile_list(frame, app, custom_area);
+    let builtin_offset = render_profile_list(frame, app, builtin_area);
+    let custom_offset = render_custom_profile_list(frame, app, custom_area);
     render_profile_detail(frame, app, detail_area);
+    update_layout(app, |layout| {
+        layout.list = builtin_area;
+        layout.list_offset = builtin_offset;
+        layout.second_list = custom_area;
+        layout.second_list_offset = custom_offset;
+        layout.detail = detail_area;
+    });
 }
 
 fn render_backups(frame: &mut Frame, app: &App, area: Rect) {
@@ -749,19 +793,31 @@ fn render_backups(frame: &mut Frame, app: &App, area: Rect) {
         let list_height = (app.backups().len() as u16 + 3).clamp(4, max_list_height);
         let [list_area, detail_area] =
             Layout::vertical([Constraint::Length(list_height), Constraint::Min(4)]).areas(area);
-        render_backup_list(frame, app, list_area);
+        let list_offset = render_backup_list(frame, app, list_area);
         render_backup_detail(frame, app, detail_area);
+        update_layout(app, |layout| {
+            layout.list = list_area;
+            layout.list_offset = list_offset;
+            layout.second_list = Rect::default();
+            layout.detail = detail_area;
+        });
         return;
     }
 
     let [list_area, detail_area] =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
 
-    render_backup_list(frame, app, list_area);
+    let list_offset = render_backup_list(frame, app, list_area);
     render_backup_detail(frame, app, detail_area);
+    update_layout(app, |layout| {
+        layout.list = list_area;
+        layout.list_offset = list_offset;
+        layout.second_list = Rect::default();
+        layout.detail = detail_area;
+    });
 }
 
-fn render_profile_list(frame: &mut Frame, app: &App, area: Rect) {
+fn render_profile_list(frame: &mut Frame, app: &App, area: Rect) -> u16 {
     let ids = profiles::ids();
     let names: Vec<&str> = ids
         .iter()
@@ -811,9 +867,10 @@ fn render_profile_list(frame: &mut Frame, app: &App, area: Rect) {
     let selected = (app.profiles_selected < ids.len()).then_some(app.profiles_selected);
     let mut state = TableState::default().with_selected(selected);
     frame.render_stateful_widget(table, area, &mut state);
+    state.offset() as u16
 }
 
-fn render_custom_profile_list(frame: &mut Frame, app: &App, area: Rect) {
+fn render_custom_profile_list(frame: &mut Frame, app: &App, area: Rect) -> u16 {
     let block = panel("user_custom_profilleri");
 
     if let Some(error) = app.custom_profiles_error() {
@@ -824,7 +881,7 @@ fn render_custom_profile_list(frame: &mut Frame, app: &App, area: Rect) {
                 .wrap(Wrap { trim: true }),
             area,
         );
-        return;
+        return 0;
     }
 
     let profiles = app.custom_profiles();
@@ -837,7 +894,7 @@ fn render_custom_profile_list(frame: &mut Frame, app: &App, area: Rect) {
                 .wrap(Wrap { trim: true }),
             area,
         );
-        return;
+        return 0;
     }
 
     let rows = profiles.iter().map(|profile| {
@@ -859,9 +916,10 @@ fn render_custom_profile_list(frame: &mut Frame, app: &App, area: Rect) {
     let selected = app.profiles_selected.checked_sub(profiles::ids().len());
     let mut state = TableState::default().with_selected(selected);
     frame.render_stateful_widget(table, area, &mut state);
+    state.offset() as u16
 }
 
-fn render_backup_list(frame: &mut Frame, app: &App, area: Rect) {
+fn render_backup_list(frame: &mut Frame, app: &App, area: Rect) -> u16 {
     let backups = app.backups();
     let counts: Vec<String> = backups
         .iter()
@@ -886,6 +944,7 @@ fn render_backup_list(frame: &mut Frame, app: &App, area: Rect) {
 
     let mut state = TableState::default().with_selected(Some(app.backups_selected));
     frame.render_stateful_widget(table, area, &mut state);
+    state.offset() as u16
 }
 
 fn render_profile_form(frame: &mut Frame, app: &App) {

@@ -106,6 +106,9 @@ screen. The common ones:
 | `?` | help |
 | `L` | change the language |
 
+Mouse: clicking a tab or a list row selects it; the wheel scrolls the active list,
+the detail pane (Services, Profiles, Autostart, Backups) or the Analysis page.
+
 ## Your files
 
 The app uses `$XDG_CONFIG_HOME` (default `~/.config`). Its own files live in

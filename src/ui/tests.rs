@@ -973,3 +973,26 @@ fn the_action_menu_shows_the_selected_unit_state_and_locked_hint() {
         "{text}"
     );
 }
+
+#[test]
+fn render_records_the_clickable_layout() {
+    let services = loaded_app(Tab::Services);
+    let _ = render_to_string(&services, 80, 24);
+    let layout = services.layout.get();
+    assert_eq!(layout.tabs, Rect::new(1, 1, 78, 1));
+    assert!(layout.list.height > 0);
+    assert_eq!(layout.detail.height, SERVICE_DETAIL_HEIGHT);
+    assert!(layout.list.y + layout.list.height <= layout.detail.y);
+
+    let profiles = loaded_app(Tab::Profiles);
+    let _ = render_to_string(&profiles, 80, 24);
+    let layout = profiles.layout.get();
+    assert!(layout.list.height > 0);
+    assert!(layout.second_list.height > 0);
+
+    let backups = loaded_app(Tab::Backups);
+    let _ = render_to_string(&backups, 80, 24);
+    let layout = backups.layout.get();
+    assert!(layout.list.height > 0);
+    assert!(layout.detail.height > 0);
+}
