@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the released linux-boot-analyzer binary for this architecture.
+# Installs the released bootfn-tui binary for this architecture.
 #
 # Usage: sh install.sh [vX.Y.Z]
 #
@@ -8,12 +8,12 @@
 # there. Set GITHUB_TOKEN (or GH_TOKEN) when the repository is private.
 set -eu
 
-repo="06ergin06/linux_boot_analyzer_tui"
-name="linux-boot-analyzer"
+repo="06ergin06/bootfn-tui"
+name="bootfn-tui"
 
 usage() {
     cat <<'EOF'
-Install the released linux-boot-analyzer binary.
+Install the released BootFN TUI (bootfn-tui) binary.
 
 Usage: sh install.sh [vX.Y.Z]
 
@@ -21,7 +21,8 @@ Without a version the newest release is used. The archive is checked against
 its .sha256 file and the binary is installed in /usr/local/bin, or in
 ~/.local/bin when that cannot be written to and sudo is not available.
 Set GITHUB_TOKEN (or GH_TOKEN) when the repository is private, and
-LBA_INSTALL_DIR to override the destination directory.
+BOOTFN_TUI_INSTALL_DIR to override the destination directory
+(LBA_INSTALL_DIR is still accepted as the old name).
 EOF
 }
 
@@ -146,8 +147,9 @@ as_root() {
     fi
 }
 
-if [ -n "${LBA_INSTALL_DIR:-}" ]; then
-    dir="$LBA_INSTALL_DIR"
+install_dir="${BOOTFN_TUI_INSTALL_DIR:-${LBA_INSTALL_DIR:-}}"
+if [ -n "$install_dir" ]; then
+    dir="$install_dir"
     use_sudo=no
 elif [ -w /usr/local/bin ]; then
     dir="/usr/local/bin"

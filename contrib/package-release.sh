@@ -17,7 +17,7 @@ fi
 
 cargo build --release --locked --target "$TARGET"
 
-binary="target/$TARGET/release/linux-boot-analyzer"
+binary="target/$TARGET/release/bootfn-tui"
 [ -f "$binary" ] || {
     echo "no binary at $binary" >&2
     exit 1
@@ -35,7 +35,7 @@ if readelf -l "$binary" | grep -q 'INTERP'; then
 fi
 echo "$binary is statically linked"
 
-name="linux-boot-analyzer-$version-$TARGET"
+name="bootfn-tui-$version-$TARGET"
 mkdir -p "dist/$name"
 install -m 755 "$binary" "dist/$name/"
 cp README.md LICENSE "dist/$name/"
