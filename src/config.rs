@@ -60,6 +60,10 @@ pub fn reports_dir() -> Option<PathBuf> {
     state_dir().map(|base| app_dir_in(&base, APP_DIR_NAME).join("reports"))
 }
 
+pub fn trash_dir() -> Option<PathBuf> {
+    app_dir().map(|dir| dir.join("trash"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -970,7 +970,9 @@ fn removing_an_autostart_entry_asks_for_confirmation() {
     app.handle_key(press(KeyCode::Char('x')));
 
     assert_eq!(app.overlay, Overlay::Confirm);
-    assert!(app.confirmation_prompt().contains("Example"));
+    let prompt = app.confirmation_prompt();
+    assert!(prompt.contains("Example"), "{prompt}");
+    assert!(prompt.contains("/tmp/example.desktop"), "{prompt}");
 }
 
 #[test]
@@ -1055,7 +1057,9 @@ fn backups_tab_deletes_the_selected_restore_point() {
     app.handle_key(press(KeyCode::Char('x')));
 
     assert_eq!(app.overlay, Overlay::Confirm);
-    assert!(app.confirmation_prompt().contains("backup-1"));
+    let prompt = app.confirmation_prompt();
+    assert!(prompt.contains("backup-1"), "{prompt}");
+    assert!(prompt.contains("/tmp/backup-1.json"), "{prompt}");
 }
 
 #[test]
@@ -1160,7 +1164,9 @@ fn deleting_a_custom_profile_asks_first() {
     app.handle_key(press(KeyCode::Char('x')));
 
     assert_eq!(app.overlay, Overlay::Confirm);
-    assert!(app.confirmation_prompt().contains("Mine"));
+    let prompt = app.confirmation_prompt();
+    assert!(prompt.contains("Mine"), "{prompt}");
+    assert!(prompt.contains("/tmp/custom-profile.json"), "{prompt}");
 }
 
 #[test]

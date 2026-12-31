@@ -446,8 +446,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "custom_profile_deleted",
-        "Custom profile deleted.",
-        "Özel profil silindi.",
+        "Custom profile moved to trash: {}",
+        "Özel profil çöp kutusuna taşındı: {}",
     ),
     ("tui_confirm", "Confirm", "Onayla"),
     (
@@ -538,13 +538,13 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_autostart_removed",
-        "Autostart entry removed.",
-        "Otomatik başlatma kaydı kaldırıldı.",
+        "Autostart entry moved to trash: {}",
+        "Otomatik başlatma kaydı çöp kutusuna taşındı: {}",
     ),
     (
         "tui_backup_deleted",
-        "Backup deleted.",
-        "Geri dönüş noktası silindi.",
+        "Backup moved to trash: {}",
+        "Geri dönüş noktası çöp kutusuna taşındı: {}",
     ),
     ("tui_created", "Created {}", "Oluşturuldu: {}"),
     ("tui_saved_backup", "Saved {}", "Kaydedildi: {}"),
@@ -803,18 +803,18 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_remove_autostart",
-        "Remove autostart entry \"{}\"?",
-        "\"{}\" otomatik başlatma kaydı kaldırılsın mı?",
+        "Remove autostart entry \"{}\"? It will be moved to trash: {}",
+        "\"{}\" otomatik başlatma kaydı kaldırılsın mı? Çöp kutusuna taşınacak: {}",
     ),
     (
         "tui_delete_backup_prompt",
-        "Delete backup \"{}\"?",
-        "\"{}\" geri dönüş noktası silinsin mi?",
+        "Delete backup \"{}\"? It will be moved to trash: {}",
+        "\"{}\" geri dönüş noktası silinsin mi? Çöp kutusuna taşınacak: {}",
     ),
     (
         "tui_delete_profile_prompt",
-        "Delete the custom profile \"{}\"?",
-        "\"{}\" özel profili silinsin mi?",
+        "Delete the custom profile \"{}\"? It will be moved to trash: {}",
+        "\"{}\" özel profili silinsin mi? Çöp kutusuna taşınacak: {}",
     ),
     (
         "tui_apply_profile_prompt",

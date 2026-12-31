@@ -238,8 +238,13 @@ pub fn add(name: &str, command: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-pub fn remove(path: &Path) -> Result<(), String> {
-    fs::remove_file(path).map_err(|err| {
+pub fn remove(path: &Path) -> Result<PathBuf, String> {
+    let trash = config::trash_dir().ok_or_else(|| i18n::t("err_no_config_dir").to_string())?;
+    remove_to(path, &trash)
+}
+
+fn remove_to(path: &Path, trash: &Path) -> Result<PathBuf, String> {
+    file::move_to_trash(path, trash).map_err(|err| {
         i18n::fill(
             i18n::t("err_remove_path"),
             &[&path.display().to_string(), &err.to_string()],

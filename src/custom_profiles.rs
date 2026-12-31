@@ -89,8 +89,13 @@ pub fn save(name: &str, services: &BTreeMap<String, String>) -> Result<PathBuf, 
     save_in(&dir, name, services)
 }
 
-pub fn remove(path: &Path) -> Result<(), String> {
-    fs::remove_file(path).map_err(|err| {
+pub fn remove(path: &Path) -> Result<PathBuf, String> {
+    let trash = config::trash_dir().ok_or_else(|| i18n::t("err_no_config_dir").to_string())?;
+    remove_to(path, &trash)
+}
+
+fn remove_to(path: &Path, trash: &Path) -> Result<PathBuf, String> {
+    file::move_to_trash(path, trash).map_err(|err| {
         i18n::fill(
             i18n::t("err_remove_path"),
             &[&path.display().to_string(), &err.to_string()],
@@ -317,13 +322,16 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_profile_deletes_its_file() {
+    fn removing_a_profile_moves_it_to_trash() {
         let dir = temp_dir("remove");
+        let trash = dir.join("trash");
         let path = save_in(&dir, "Mine", &BTreeMap::new()).expect("save");
 
-        remove(&path).expect("remove must succeed");
+        let moved = remove_to(&path, &trash).expect("remove must succeed");
 
         assert!(!path.exists());
+        assert_eq!(moved, trash.join("mine.json"));
+        assert!(moved.exists());
         assert_eq!(
             list_in(std::slice::from_ref(&dir))
                 .expect("list must succeed")

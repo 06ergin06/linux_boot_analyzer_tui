@@ -590,21 +590,24 @@ impl App {
             Some(Pending::Bulk { plan, .. }) => {
                 i18n::fill(i18n::t("tui_prompt_bulk"), &[&plan.summary()])
             }
-            Some(Pending::RemoveAutostart { name, .. }) => {
-                i18n::fill(i18n::t("tui_remove_autostart"), &[name])
-            }
+            Some(Pending::RemoveAutostart { name, path }) => i18n::fill(
+                i18n::t("tui_remove_autostart"),
+                &[name, &path.display().to_string()],
+            ),
             Some(Pending::ApplyProfile { plan, .. }) => {
                 i18n::fill(i18n::t("tui_apply_profile_prompt"), &[&plan.summary()])
             }
             Some(Pending::RestoreBackup(plan)) => {
                 i18n::fill(i18n::t("tui_restore_backup_prompt"), &[&plan.summary()])
             }
-            Some(Pending::RemoveBackup { name, .. }) => {
-                i18n::fill(i18n::t("tui_delete_backup_prompt"), &[name])
-            }
-            Some(Pending::RemoveCustomProfile { name, .. }) => {
-                i18n::fill(i18n::t("tui_delete_profile_prompt"), &[name])
-            }
+            Some(Pending::RemoveBackup { name, path }) => i18n::fill(
+                i18n::t("tui_delete_backup_prompt"),
+                &[name, &path.display().to_string()],
+            ),
+            Some(Pending::RemoveCustomProfile { name, path }) => i18n::fill(
+                i18n::t("tui_delete_profile_prompt"),
+                &[name, &path.display().to_string()],
+            ),
             Some(Pending::AddAutostart { .. })
             | Some(Pending::CreateBackup(..))
             | Some(Pending::Journal(_))
@@ -1851,20 +1854,35 @@ fn execute_pending(pending: Pending, password: &str) -> CommandOutcome {
         Pending::Bulk { plan, states } | Pending::ApplyProfile { plan, states } => {
             CommandOutcome::Message(backups::create(states).and_then(|_| run_plan(&plan, password)))
         }
-        Pending::RemoveAutostart { path, .. } => CommandOutcome::Message(
-            autostart::remove(&path).map(|()| i18n::t("tui_autostart_removed").to_string()),
-        ),
+        Pending::RemoveAutostart { path, .. } => {
+            CommandOutcome::Message(autostart::remove(&path).map(|trash| {
+                i18n::fill(
+                    i18n::t("tui_autostart_removed"),
+                    &[&trash.display().to_string()],
+                )
+            }))
+        }
         Pending::AddAutostart { name, command } => CommandOutcome::Message(
             autostart::add(&name, &command)
                 .map(|path| i18n::fill(i18n::t("tui_created"), &[&path.display().to_string()])),
         ),
         Pending::RestoreBackup(plan) => CommandOutcome::Message(run_plan(&plan, password)),
-        Pending::RemoveBackup { path, .. } => CommandOutcome::Message(
-            backups::remove(&path).map(|()| i18n::t("tui_backup_deleted").to_string()),
-        ),
-        Pending::RemoveCustomProfile { path, .. } => CommandOutcome::Message(
-            custom_profiles::remove(&path).map(|()| i18n::t("custom_profile_deleted").to_string()),
-        ),
+        Pending::RemoveBackup { path, .. } => {
+            CommandOutcome::Message(backups::remove(&path).map(|trash| {
+                i18n::fill(
+                    i18n::t("tui_backup_deleted"),
+                    &[&trash.display().to_string()],
+                )
+            }))
+        }
+        Pending::RemoveCustomProfile { path, .. } => {
+            CommandOutcome::Message(custom_profiles::remove(&path).map(|trash| {
+                i18n::fill(
+                    i18n::t("custom_profile_deleted"),
+                    &[&trash.display().to_string()],
+                )
+            }))
+        }
         Pending::CreateBackup(states) => CommandOutcome::Message(
             backups::create(states)
                 .map(|backup| i18n::fill(i18n::t("tui_saved_backup"), &[&backup.name])),
