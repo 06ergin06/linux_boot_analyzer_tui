@@ -162,8 +162,12 @@ pub struct App {
     pub info_max_scroll: Cell<u16>,
     pub service_detail_scroll: u16,
     pub profile_detail_scroll: u16,
+    pub autostart_detail_scroll: u16,
+    pub backup_detail_scroll: u16,
     pub service_detail_max_scroll: Cell<u16>,
     pub profile_detail_max_scroll: Cell<u16>,
+    pub autostart_detail_max_scroll: Cell<u16>,
+    pub backup_detail_max_scroll: Cell<u16>,
     pub loading: bool,
     pub status_filter: StatusFilter,
     pub service_type_filter: ServiceTypeFilter,
@@ -218,8 +222,12 @@ impl App {
             info_max_scroll: Cell::new(0),
             service_detail_scroll: 0,
             profile_detail_scroll: 0,
+            autostart_detail_scroll: 0,
+            backup_detail_scroll: 0,
             service_detail_max_scroll: Cell::new(0),
             profile_detail_max_scroll: Cell::new(0),
+            autostart_detail_max_scroll: Cell::new(0),
+            backup_detail_max_scroll: Cell::new(0),
             loading: true,
             status_filter: StatusFilter::All,
             service_type_filter: ServiceTypeFilter::All,
@@ -281,8 +289,7 @@ impl App {
                     })
                     .unwrap_or(fallback);
                 self.analysis_scroll = 0;
-                self.service_detail_scroll = 0;
-                self.profile_detail_scroll = 0;
+                self.reset_detail_scrolls();
 
                 if let Some(warning) = warning {
                     let text = i18n::fill(i18n::t("tui_enabled_warning"), &[&warning]);
@@ -889,7 +896,7 @@ impl App {
         }
 
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
+            KeyCode::Char('q') => self.should_quit = true,
             KeyCode::Tab => self.select_next_tab(),
             KeyCode::BackTab => self.select_previous_tab(),
             KeyCode::Char(digit @ '1'..='5') => self.select_tab(digit),
@@ -1648,8 +1655,7 @@ impl App {
             KeyCode::Enter => {
                 if let Some(lang) = i18n::Lang::ALL.get(self.language_index).copied() {
                     i18n::choose(lang);
-                    self.service_detail_scroll = 0;
-                    self.profile_detail_scroll = 0;
+                    self.reset_detail_scrolls();
                 }
                 self.overlay = Overlay::None;
             }
@@ -1692,6 +1698,7 @@ impl App {
                 if count > 0 {
                     self.autostart_selected = (self.autostart_selected + 1).min(count - 1);
                 }
+                self.autostart_detail_scroll = 0;
             }
             Tab::Profiles => {
                 let count = self.profile_count();
@@ -1705,6 +1712,7 @@ impl App {
                 if count > 0 {
                     self.backups_selected = (self.backups_selected + 1).min(count - 1);
                 }
+                self.backup_detail_scroll = 0;
             }
             Tab::Analysis => self.scroll_analysis(1),
         }
@@ -1716,12 +1724,18 @@ impl App {
                 self.selected = self.selected.saturating_sub(1);
                 self.service_detail_scroll = 0;
             }
-            Tab::Autostart => self.autostart_selected = self.autostart_selected.saturating_sub(1),
+            Tab::Autostart => {
+                self.autostart_selected = self.autostart_selected.saturating_sub(1);
+                self.autostart_detail_scroll = 0;
+            }
             Tab::Profiles => {
                 self.profiles_selected = self.profiles_selected.saturating_sub(1);
                 self.profile_detail_scroll = 0;
             }
-            Tab::Backups => self.backups_selected = self.backups_selected.saturating_sub(1),
+            Tab::Backups => {
+                self.backups_selected = self.backups_selected.saturating_sub(1);
+                self.backup_detail_scroll = 0;
+            }
             Tab::Analysis => self.scroll_analysis(-1),
         }
     }
@@ -1729,16 +1743,14 @@ impl App {
     fn page_down(&mut self) {
         match self.tab {
             Tab::Analysis => self.scroll_analysis(10),
-            Tab::Services | Tab::Profiles => self.scroll_detail(DETAIL_SCROLL_PAGE),
-            _ => {}
+            _ => self.scroll_detail(DETAIL_SCROLL_PAGE),
         }
     }
 
     fn page_up(&mut self) {
         match self.tab {
             Tab::Analysis => self.scroll_analysis(-10),
-            Tab::Services | Tab::Profiles => self.scroll_detail(-DETAIL_SCROLL_PAGE),
-            _ => {}
+            _ => self.scroll_detail(-DETAIL_SCROLL_PAGE),
         }
     }
 
@@ -1746,32 +1758,57 @@ impl App {
         match self.tab {
             Tab::Services => self.scroll_service_detail(delta),
             Tab::Profiles => self.scroll_profile_detail(delta),
-            _ => {}
+            Tab::Autostart => self.scroll_autostart_detail(delta),
+            Tab::Backups => self.scroll_backup_detail(delta),
+            Tab::Analysis => {}
         }
     }
 
     fn scroll_service_detail(&mut self, delta: i32) {
-        let max = self.service_detail_max_scroll.get();
-        let current = self.service_detail_scroll.min(max);
-        self.service_detail_scroll = (i32::from(current) + delta).clamp(0, i32::from(max)) as u16;
+        scroll_by(
+            &mut self.service_detail_scroll,
+            self.service_detail_max_scroll.get(),
+            delta,
+        );
     }
 
     fn scroll_profile_detail(&mut self, delta: i32) {
-        let max = self.profile_detail_max_scroll.get();
-        let current = self.profile_detail_scroll.min(max);
-        self.profile_detail_scroll = (i32::from(current) + delta).clamp(0, i32::from(max)) as u16;
+        scroll_by(
+            &mut self.profile_detail_scroll,
+            self.profile_detail_max_scroll.get(),
+            delta,
+        );
+    }
+
+    fn scroll_autostart_detail(&mut self, delta: i32) {
+        scroll_by(
+            &mut self.autostart_detail_scroll,
+            self.autostart_detail_max_scroll.get(),
+            delta,
+        );
+    }
+
+    fn scroll_backup_detail(&mut self, delta: i32) {
+        scroll_by(
+            &mut self.backup_detail_scroll,
+            self.backup_detail_max_scroll.get(),
+            delta,
+        );
     }
 
     fn scroll_analysis(&mut self, delta: i32) {
-        let max = i32::from(self.analysis_max_scroll.get());
-        let current = self.analysis_scroll.min(self.analysis_max_scroll.get());
-        let next = (i32::from(current) + delta).clamp(0, max);
-        self.analysis_scroll = next as u16;
+        scroll_by(
+            &mut self.analysis_scroll,
+            self.analysis_max_scroll.get(),
+            delta,
+        );
     }
 
     fn reset_detail_scrolls(&mut self) {
         self.service_detail_scroll = 0;
         self.profile_detail_scroll = 0;
+        self.autostart_detail_scroll = 0;
+        self.backup_detail_scroll = 0;
     }
 }
 
@@ -1842,6 +1879,11 @@ fn ctrl_c(key: KeyEvent) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')
 }
 
+fn scroll_by(scroll: &mut u16, max: u16, delta: i32) {
+    let current = (*scroll).min(max);
+    *scroll = (i32::from(current) + delta).clamp(0, i32::from(max)) as u16;
+}
+
 fn labelled(label: &str, value: &str) -> String {
     format!("  {label:<16} {value}")
 }
@@ -1850,7 +1892,7 @@ fn is_masked_state(enabled: &str, sub: &str) -> bool {
     matches!(enabled, "masked" | "masked-runtime") || matches!(sub, "masked" | "masked-runtime")
 }
 
-fn is_locked_enabled_state(enabled: &str) -> bool {
+pub(crate) fn is_locked_enabled_state(enabled: &str) -> bool {
     matches!(
         enabled,
         "static" | "indirect" | "masked" | "masked-runtime" | "generated"

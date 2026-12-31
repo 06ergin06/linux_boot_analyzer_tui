@@ -99,7 +99,7 @@ screen. The common ones:
 
 | Key | Action |
 | --- | --- |
-| `q` / `Esc` / `Ctrl-C` | quit |
+| `q` / `Ctrl-C` | quit (when a dialog or search is open, `Esc` closes it first) |
 | `Tab` | next tab (`1`–`5` jump to one) |
 | `J` / `K` | scroll the detail pane (Services, Profiles) |
 | `PageUp` / `PageDown` | scroll the detail pane or the analysis page |

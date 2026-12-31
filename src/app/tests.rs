@@ -291,12 +291,13 @@ fn a_second_command_is_refused_while_one_runs() {
 }
 
 #[test]
-fn q_and_escape_quit() {
-    for code in [KeyCode::Char('q'), KeyCode::Esc] {
-        let mut app = App::new();
-        app.handle_key(press(code));
-        assert!(app.should_quit);
-    }
+fn q_quits_and_escape_does_not_quit_the_main_screen() {
+    let mut app = App::new();
+    app.handle_key(press(KeyCode::Esc));
+    assert!(!app.should_quit);
+
+    app.handle_key(press(KeyCode::Char('q')));
+    assert!(app.should_quit);
 }
 
 #[test]
@@ -2102,4 +2103,27 @@ fn unknown_boot_stages_keep_their_own_label() {
 
     assert!(text.contains("hypervisor: 3.1s"), "{text}");
     assert!(!text.contains("comp_hypervisor"), "{text}");
+}
+
+#[test]
+fn autostart_and_backup_details_scroll_and_reset_with_selection() {
+    let mut app = app_with_services();
+    app.tab = Tab::Autostart;
+    app.autostart_detail_max_scroll.set(4);
+    app.handle_key(press(KeyCode::Char('J')));
+    app.handle_key(press(KeyCode::Char('J')));
+    assert_eq!(app.autostart_detail_scroll, 2);
+    app.handle_key(press(KeyCode::PageDown));
+    assert_eq!(app.autostart_detail_scroll, 4);
+    app.handle_key(press(KeyCode::Down));
+    assert_eq!(app.autostart_detail_scroll, 0);
+
+    app.tab = Tab::Backups;
+    app.backup_detail_max_scroll.set(3);
+    app.handle_key(press(KeyCode::Char('J')));
+    assert_eq!(app.backup_detail_scroll, 1);
+    app.handle_key(press(KeyCode::PageDown));
+    assert_eq!(app.backup_detail_scroll, 3);
+    app.handle_key(press(KeyCode::Up));
+    assert_eq!(app.backup_detail_scroll, 0);
 }

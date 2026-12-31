@@ -6,7 +6,7 @@ use ratatui::widgets::{
     Block, Cell, Clear, List, ListState, Paragraph, Row, Table, TableState, Tabs, Wrap,
 };
 
-use crate::app::{App, Level, Overlay, Tab};
+use crate::app::{App, Level, Overlay, Tab, is_locked_enabled_state};
 use crate::autostart::AutostartEntry;
 use crate::custom_profiles::{self, CustomProfile};
 use crate::i18n;
@@ -249,7 +249,7 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
     let visible = app.visible_services();
     let times = app.blame_times();
 
-    let detail = service_detail_lines(visible.get(app.selected).copied());
+    let detail = service_detail_lines(visible.get(app.selected).copied(), &app.query);
     let [filter_area, table_area, detail_area] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(3),
@@ -257,7 +257,7 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
     ])
     .areas(area);
 
-    render_filter_bar(frame, app, filter_area);
+    render_filter_bar(frame, app, visible.len(), filter_area);
 
     let show_type = area.width >= SERVICES_FULL_TABLE_WIDTH;
     let header = {
@@ -276,8 +276,13 @@ fn render_services(frame: &mut Frame, app: &App, area: Rect) {
     .style(Style::new().fg(ACCENT).bold());
     let rows = visible.iter().map(|service| {
         let time = times.get(service.name.as_str()).copied().unwrap_or("-");
+        let name = Line::from(highlight_spans(
+            service.name.as_str(),
+            &app.query,
+            Style::new(),
+        ));
         let mut cells = vec![
-            Cell::from(service.name.as_str()),
+            Cell::from(name),
             Cell::from(state_label(&service.active)).style(state_style(&service.active)),
             Cell::from(state_label(&service.sub)).style(state_style(&service.sub)),
             Cell::from(state_label(&service.enabled)).style(state_style(&service.enabled)),
@@ -331,7 +336,7 @@ fn services_title(app: &App, visible_count: usize) -> String {
     format!(" {} — {count} ", app.view.label())
 }
 
-fn render_filter_bar(frame: &mut Frame, app: &App, area: Rect) {
+fn render_filter_bar(frame: &mut Frame, app: &App, visible_count: usize, area: Rect) {
     let mut spans = Vec::new();
     let filters = [
         ("f", i18n::t("tui_status"), app.status_filter.label()),
@@ -357,6 +362,11 @@ fn render_filter_bar(frame: &mut Frame, app: &App, area: Rect) {
         (format!("/ {}", i18n::t("tui_search")), muted())
     };
     spans.push(Span::styled(search, search_style));
+
+    if !app.query.is_empty() {
+        let count = i18n::fill(i18n::t("tui_search_count"), &[&visible_count.to_string()]);
+        spans.push(Span::styled(format!("  {count}"), muted()));
+    }
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
@@ -398,40 +408,101 @@ fn detail_title(scroll: u16, total_rows: u16, visible_rows: u16) -> String {
     )
 }
 
-fn service_detail_lines(service: Option<&Service>) -> Vec<Line<'_>> {
+fn service_detail_lines<'a>(service: Option<&'a Service>, query: &str) -> Vec<Line<'a>> {
     let entry = service.and_then(|service| service_db::lookup(&service.name));
-    service_detail_lines_with(service, entry)
+    service_detail_lines_with(service, entry, query)
 }
 
 fn service_detail_lines_with<'a>(
     service: Option<&'a Service>,
     entry: Option<&'a service_db::ServiceEntry>,
+    query: &str,
 ) -> Vec<Line<'a>> {
     match (service, entry) {
-        (Some(service), Some(entry)) => vec![
-            Line::from(vec![
-                Span::styled(service.name.as_str(), Style::new().bold()),
-                Span::raw(" "),
-                Span::styled(
-                    format!("({})", entry.service_type().label()),
-                    service_type_style(entry.service_type()),
-                ),
-            ]),
-            Line::from(""),
-            Line::from(entry.description()),
-            Line::from(entry.suggestion_text()).style(muted()),
-        ],
+        (Some(service), Some(entry)) => {
+            let mut name = highlight_spans(service.name.as_str(), query, Style::new().bold());
+            name.push(Span::raw(" "));
+            name.push(Span::styled(
+                format!("({})", entry.service_type().label()),
+                service_type_style(entry.service_type()),
+            ));
+            vec![
+                Line::from(name),
+                Line::from(""),
+                Line::from(highlight_spans(entry.description(), query, Style::new())),
+                Line::from(highlight_spans(entry.suggestion_text(), query, muted())),
+            ]
+        }
         (Some(service), None) => {
-            let mut lines = vec![Line::from(service.name.as_str()).bold()];
+            let mut lines = vec![Line::from(highlight_spans(
+                service.name.as_str(),
+                query,
+                Style::new().bold(),
+            ))];
             if !service.description.is_empty() {
                 lines.push(Line::from(""));
-                lines.push(Line::from(service.description.as_str()));
+                lines.push(Line::from(highlight_spans(
+                    service.description.as_str(),
+                    query,
+                    Style::new(),
+                )));
             }
             lines.push(Line::from(i18n::t("tui_no_kb_entry")).style(muted()));
             lines
         }
         _ => vec![Line::from(i18n::t("tui_no_service_selected")).style(muted())],
     }
+}
+
+fn match_ranges(text: &str, query: &str) -> Vec<(usize, usize)> {
+    let lower_query: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
+    if lower_query.is_empty() {
+        return Vec::new();
+    }
+    let mut lowered: Vec<(usize, usize, char)> = Vec::new();
+    for (start, character) in text.char_indices() {
+        let end = start + character.len_utf8();
+        for lower in character.to_lowercase() {
+            lowered.push((start, end, lower));
+        }
+    }
+    let mut ranges = Vec::new();
+    let mut index = 0;
+    while index + lower_query.len() <= lowered.len() {
+        if lowered[index..index + lower_query.len()]
+            .iter()
+            .map(|(_, _, character)| *character)
+            .eq(lower_query.iter().copied())
+        {
+            let start = lowered[index].0;
+            let end = lowered[index + lower_query.len() - 1].1;
+            ranges.push((start, end));
+            index += lower_query.len();
+        } else {
+            index += 1;
+        }
+    }
+    ranges
+}
+
+fn highlight_spans<'a>(text: &'a str, query: &str, base: Style) -> Vec<Span<'a>> {
+    let ranges = match_ranges(text, query);
+    if ranges.is_empty() {
+        return vec![Span::styled(text, base)];
+    }
+    let mut spans = Vec::new();
+    let mut position = 0;
+    for (start, end) in ranges {
+        if start > position {
+            spans.push(Span::styled(&text[position..start], base));
+        }
+        spans.push(Span::styled(&text[start..end], base.fg(ACCENT).bold()));
+        position = end;
+    }
+    if position < text.len() {
+        spans.push(Span::styled(&text[position..], base));
+    }
+    spans
 }
 
 fn state_style(state: &str) -> Style {
@@ -538,14 +609,22 @@ fn render_autostart(frame: &mut Frame, app: &App, area: Rect) {
     let mut state = TableState::default().with_selected(app.autostart_selected);
     frame.render_stateful_widget(table, list_area, &mut state);
 
-    render_autostart_detail(frame, &detail, detail_area);
+    let (total_rows, visible_rows) = detail_metrics(&detail, detail_area);
+    let max_scroll = total_rows.saturating_sub(visible_rows);
+    app.autostart_detail_max_scroll.set(max_scroll);
+    let scroll = app.autostart_detail_scroll.min(max_scroll);
+    render_autostart_detail(frame, &detail, detail_area, scroll);
 }
 
-fn render_autostart_detail(frame: &mut Frame, lines: &[Line], area: Rect) {
+fn render_autostart_detail(frame: &mut Frame, lines: &[Line], area: Rect, scroll: u16) {
+    let (total_rows, visible_rows) = detail_metrics(lines, area);
+    let scroll = scroll.min(total_rows.saturating_sub(visible_rows));
+    let title = detail_title(scroll, total_rows, visible_rows);
     frame.render_widget(
         Paragraph::new(lines.to_vec())
-            .block(panel("tui_details"))
-            .wrap(Wrap { trim: true }),
+            .block(panel_titled(title))
+            .wrap(Wrap { trim: true })
+            .scroll((scroll, 0)),
         area,
     );
 }
@@ -961,10 +1040,16 @@ fn render_backup_detail(frame: &mut Frame, app: &App, area: Rect) {
         None => vec![Line::from(i18n::t("tui_create_backup_hint")).style(muted())],
     };
 
+    let (total_rows, visible_rows) = detail_metrics(&lines, area);
+    let max_scroll = total_rows.saturating_sub(visible_rows);
+    app.backup_detail_max_scroll.set(max_scroll);
+    let scroll = app.backup_detail_scroll.min(max_scroll);
+    let title = detail_title(scroll, total_rows, visible_rows);
     frame.render_widget(
         Paragraph::new(lines)
-            .block(panel("tui_details"))
-            .wrap(Wrap { trim: true }),
+            .block(panel_titled(title))
+            .wrap(Wrap { trim: true })
+            .scroll((scroll, 0)),
         area,
     );
 }
@@ -1078,23 +1163,54 @@ fn render_language(frame: &mut Frame, app: &App) {
 }
 
 fn render_action_menu(frame: &mut Frame, app: &App) {
-    let unit = app
-        .selected_service()
+    let service = app.selected_service();
+    let unit = service
         .map(|service| service.name.as_str())
         .unwrap_or(i18n::t("service_name"));
     let actions = app.available_actions();
+    let locked = service.is_some_and(|service| is_locked_enabled_state(&service.enabled));
 
-    let area = centered_rect(40, actions.len() as u16 + 2, frame.area());
+    let mut header_lines = Vec::new();
+    if let Some(service) = service {
+        header_lines.push(
+            Line::from(format!(
+                "{} · {} · {}",
+                state_label(&service.active),
+                state_label(&service.sub),
+                state_label(&service.enabled)
+            ))
+            .style(muted()),
+        );
+    }
+    if locked {
+        header_lines.push(Line::from(i18n::t("tui_locked_unit_hint")).style(muted()));
+    }
+
+    let width = frame.area().width.saturating_sub(8).clamp(40, 72);
+    let height = (actions.len() as u16 + header_lines.len() as u16 + 2).min(frame.area().height);
+    let area = centered_rect(width, height, frame.area());
     frame.render_widget(Clear, area);
+
+    let block = panel_titled(format!(" {unit} "));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let [header_area, list_area] = Layout::vertical([
+        Constraint::Length(header_lines.len() as u16),
+        Constraint::Min(0),
+    ])
+    .areas(inner);
+    if !header_lines.is_empty() {
+        frame.render_widget(Paragraph::new(header_lines), header_area);
+    }
 
     let items = actions.iter().map(|action| Line::from(action.label()));
     let list = List::new(items)
-        .block(panel_titled(format!(" {unit} ")))
         .highlight_style(highlight())
         .highlight_symbol("> ");
 
     let mut state = ListState::default().with_selected(Some(app.menu_index));
-    frame.render_stateful_widget(list, area, &mut state);
+    frame.render_stateful_widget(list, list_area, &mut state);
 }
 
 fn render_confirm(frame: &mut Frame, app: &App) {

@@ -628,7 +628,7 @@ fn a_long_service_description_is_not_clipped() {
         required: false,
     };
 
-    let lines = service_detail_lines_with(Some(&service), Some(&entry));
+    let lines = service_detail_lines_with(Some(&service), Some(&entry), "");
     let height = service_detail_height(26);
 
     assert_eq!(height, SERVICE_DETAIL_HEIGHT);
@@ -667,7 +667,7 @@ fn a_detail_taller_than_the_pane_scrolls_to_its_end() {
         required: false,
     };
 
-    let lines = service_detail_lines_with(Some(&service), Some(&entry));
+    let lines = service_detail_lines_with(Some(&service), Some(&entry), "");
     let width = MIN_WIDTH;
     let height = SERVICE_DETAIL_HEIGHT;
     let (total_rows, visible_rows) = detail_metrics(&lines, Rect::new(0, 0, width, height));
@@ -844,7 +844,7 @@ fn a_service_without_a_kb_entry_shows_its_systemd_description() {
         enabled: "disabled".to_string(),
     };
 
-    let lines = service_detail_lines_with(Some(&service), None);
+    let lines = service_detail_lines_with(Some(&service), None, "");
     let text: Vec<String> = lines
         .iter()
         .map(|line| {
@@ -924,4 +924,52 @@ fn short_duration_rows_keep_the_time_style() {
     let optimizable = analysis_line("        1.500s  cups.service");
     assert_eq!(optimizable.spans[1].style, time_style("1.500s"));
     assert_eq!(optimizable.spans[1].content, "1.500s  ");
+}
+
+#[test]
+fn search_matches_are_highlighted_and_counted() {
+    assert_eq!(match_ranges("NetworkManager.service", "net"), vec![(0, 3)]);
+    assert_eq!(
+        match_ranges("a.b.service.d.service", "service"),
+        vec![(4, 11), (14, 21)]
+    );
+    assert_eq!(match_ranges("Örnek Servis", "servis"), vec![(7, 13)]);
+    assert!(match_ranges("abc", "").is_empty());
+
+    let spans = highlight_spans("NetworkManager", "net", Style::new());
+    assert_eq!(spans.len(), 2);
+    assert_eq!(spans[0].content, "Net");
+    assert_eq!(spans[0].style, Style::new().fg(ACCENT).bold());
+    assert_eq!(spans[1].content, "workManager");
+    assert_eq!(spans[1].style, Style::new());
+
+    let mut app = loaded_app(Tab::Services);
+    app.query = "network".to_string();
+    let text = render_to_string(&app, 120, 24);
+    assert!(text.contains("1 results"), "{text}");
+}
+
+#[test]
+fn the_action_menu_shows_the_selected_unit_state_and_locked_hint() {
+    let mut app = loaded_app(Tab::Services);
+    app.overlay = Overlay::Menu;
+    let text = render_to_string(&app, 100, 24);
+    assert!(text.contains("Active · running · enabled"), "{text}");
+    assert!(!text.contains("Boot actions are locked"), "{text}");
+
+    if let Some(data) = app.data.as_mut() {
+        data.services = Ok(vec![Service {
+            name: "static.service".to_string(),
+            active: "inactive".to_string(),
+            sub: "dead".to_string(),
+            description: String::new(),
+            enabled: "static".to_string(),
+        }]);
+    }
+    let text = render_to_string(&app, 100, 24);
+    assert!(text.contains("Inactive · dead · static"), "{text}");
+    assert!(
+        text.contains("Boot actions are locked for this unit."),
+        "{text}"
+    );
 }

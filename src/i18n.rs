@@ -238,6 +238,7 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tui_type_filter", "type", "tür"),
     ("tui_sort", "sort", "sırala"),
     ("tui_search", "search", "ara"),
+    ("tui_search_count", "{} results", "{} sonuç"),
     ("tui_sort_name", "name", "ad"),
     ("tui_sort_time", "boot time", "açılış süresi"),
     ("type_all", "All Types", "Tüm Türler"),
@@ -350,6 +351,11 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
         "Önerilen servisler kapatılsın mı? ({})",
     ),
     ("tui_prompt_confirm", "Confirm?", "Onayla?"),
+    (
+        "tui_locked_unit_hint",
+        "Boot actions are locked for this unit.",
+        "Açılış eylemleri bu birimde kilitli.",
+    ),
     ("state", "State", "Durum"),
     ("delay", "Delay", "Gecikme"),
     ("komut", "Command", "Komut"),
@@ -636,14 +642,14 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "tui_bar_global",
-        "q/Esc/Ctrl-C: quit    Tab: tab    ↑/↓: move    ?: help    L: language",
-        "q/Esc/Ctrl-C: çık    Tab: sekme    ↑/↓: gez    ?: yardım    L: dil",
+        "q/Ctrl-C: quit    Tab: tab    ↑/↓: move    ?: help    L: language",
+        "q/Ctrl-C: çık    Tab: sekme    ↑/↓: gez    ?: yardım    L: dil",
     ),
     ("tui_help_navigation", "Navigation", "Gezinme"),
     (
         "tui_help_quit",
-        "  q / Esc / Ctrl-C  quit",
-        "  q / Esc / Ctrl-C  çıkış",
+        "  q / Ctrl-C        quit",
+        "  q / Ctrl-C        çıkış",
     ),
     (
         "tui_help_tab",
