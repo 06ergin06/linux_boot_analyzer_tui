@@ -748,6 +748,8 @@ fn run_plan_reports_completed_steps_when_a_step_fails() {
         start: vec!["a.service".to_string()],
         disable: Vec::new(),
         stop: Vec::new(),
+        unmask: Vec::new(),
+        mask: Vec::new(),
     };
     let mut calls = Vec::new();
 
@@ -1762,28 +1764,58 @@ fn counting_cached_credentials() -> bool {
 
 #[test]
 fn cached_sudo_credentials_are_only_checked_for_password_prompts() {
+    use std::sync::atomic::Ordering;
+    let passwordless = [
+        Pending::RemoveBackup {
+            name: "x".to_string(),
+            path: PathBuf::from("/tmp/x.json"),
+        },
+        Pending::RemoveAutostart {
+            name: "x".to_string(),
+            path: PathBuf::from("/tmp/x.desktop"),
+        },
+        Pending::AddAutostart {
+            name: "x".to_string(),
+            command: "x".to_string(),
+        },
+        Pending::RemoveCustomProfile {
+            name: "x".to_string(),
+            path: PathBuf::from("/tmp/x.json"),
+        },
+        Pending::CreateBackup(BTreeMap::new()),
+    ];
+    for pending in passwordless {
+        assert!(!pending.needs_password());
+        let mut app = app_with_services();
+        app.cached_credentials = counting_cached_credentials;
+        CACHED_CREDENTIAL_CHECKS.store(0, Ordering::SeqCst);
+        assert!(!app.should_ask_for_password(pending.needs_password()));
+        assert_eq!(CACHED_CREDENTIAL_CHECKS.load(Ordering::SeqCst), 0);
+    }
+
+    let passwordful = [
+        Pending::Action(Action::Disable, "b.service".to_string()),
+        Pending::Bulk {
+            plan: profiles::Plan::default(),
+            states: BTreeMap::new(),
+        },
+        Pending::ApplyProfile {
+            plan: profiles::Plan::default(),
+            states: BTreeMap::new(),
+        },
+        Pending::RestoreBackup(profiles::Plan::default()),
+        Pending::Journal("b.service".to_string()),
+    ];
+    for pending in passwordful {
+        assert!(pending.needs_password());
+    }
+
     let mut app = app_with_services();
     app.cached_credentials = counting_cached_credentials;
-    CACHED_CREDENTIAL_CHECKS.store(0, std::sync::atomic::Ordering::SeqCst);
-    app.running = true;
-
-    app.pending = Some(Pending::RemoveBackup {
-        name: "x".to_string(),
-        path: PathBuf::from("/tmp/x.json"),
-    });
-    app.run_pending();
-    assert_eq!(
-        CACHED_CREDENTIAL_CHECKS.load(std::sync::atomic::Ordering::SeqCst),
-        0
-    );
-
-    app.running = false;
+    CACHED_CREDENTIAL_CHECKS.store(0, Ordering::SeqCst);
     app.pending = Some(Pending::Action(Action::Disable, "b.service".to_string()));
     app.run_pending();
-    assert_eq!(
-        CACHED_CREDENTIAL_CHECKS.load(std::sync::atomic::Ordering::SeqCst),
-        1
-    );
+    assert_eq!(CACHED_CREDENTIAL_CHECKS.load(Ordering::SeqCst), 1);
     assert_eq!(app.overlay, Overlay::Password);
 }
 
@@ -2292,4 +2324,382 @@ fn analysis_wheel_scrolls_and_clicks_are_ignored_while_blocked() {
     });
     app.handle_mouse(mouse_event(MouseEventKind::Down(MouseButton::Left), 50, 1));
     assert_eq!(app.tab, Tab::Services);
+}
+
+#[test]
+fn restoring_a_backup_unmasks_and_enables_a_masked_unit() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        if let Ok(services) = &mut data.services {
+            let service = services
+                .iter_mut()
+                .find(|service| service.name == "b.service")
+                .expect("b.service");
+            service.active = "inactive".to_string();
+            service.sub = "dead".to_string();
+            service.enabled = "masked".to_string();
+        }
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([("b.service".to_string(), "enabled".to_string())]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    match app.pending.as_ref() {
+        Some(Pending::RestoreBackup(plan)) => {
+            assert_eq!(plan.unmask, ["b.service"]);
+            assert_eq!(plan.enable, ["b.service"]);
+            assert_eq!(plan.start, ["b.service"]);
+            assert!(plan.disable.is_empty(), "{plan:?}");
+            assert!(plan.mask.is_empty(), "{plan:?}");
+            assert!(plan.stop.is_empty(), "{plan:?}");
+        }
+        _ => panic!("expected a restore plan"),
+    }
+}
+
+#[test]
+fn restoring_a_backup_masks_units_that_were_masked_in_the_backup() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([("b.service".to_string(), "masked".to_string())]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    match app.pending.as_ref() {
+        Some(Pending::RestoreBackup(plan)) => {
+            assert_eq!(plan.disable, ["b.service"]);
+            assert_eq!(plan.mask, ["b.service"]);
+            assert_eq!(plan.stop, ["b.service"]);
+            assert!(plan.unmask.is_empty(), "{plan:?}");
+            assert!(plan.enable.is_empty(), "{plan:?}");
+            assert!(plan.start.is_empty(), "{plan:?}");
+        }
+        _ => panic!("expected a restore plan"),
+    }
+}
+
+#[test]
+fn restoring_a_backup_unmasks_a_unit_that_should_be_disabled() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        if let Ok(services) = &mut data.services {
+            let service = services
+                .iter_mut()
+                .find(|service| service.name == "a.service")
+                .expect("a.service");
+            service.enabled = "masked".to_string();
+        }
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([("a.service".to_string(), "disabled".to_string())]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    match app.pending.as_ref() {
+        Some(Pending::RestoreBackup(plan)) => {
+            assert_eq!(plan.unmask, ["a.service"]);
+            assert_eq!(plan.disable, ["a.service"]);
+            assert!(plan.enable.is_empty(), "{plan:?}");
+            assert!(plan.stop.is_empty(), "{plan:?}");
+        }
+        _ => panic!("expected a restore plan"),
+    }
+}
+
+#[test]
+fn restoring_a_backup_permanentizes_enabled_runtime_units() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        if let Ok(services) = &mut data.services {
+            let service = services
+                .iter_mut()
+                .find(|service| service.name == "b.service")
+                .expect("b.service");
+            service.enabled = "enabled-runtime".to_string();
+        }
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([("b.service".to_string(), "enabled".to_string())]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    match app.pending.as_ref() {
+        Some(Pending::RestoreBackup(plan)) => {
+            assert_eq!(plan.enable, ["b.service"]);
+            assert!(plan.start.is_empty(), "{plan:?}");
+            assert!(plan.disable.is_empty(), "{plan:?}");
+        }
+        _ => panic!("expected a restore plan"),
+    }
+}
+
+#[test]
+fn run_plan_runs_unmask_and_mask_steps_in_order() {
+    let plan = profiles::Plan {
+        enable: vec!["a.service".to_string()],
+        start: vec!["a.service".to_string()],
+        disable: vec!["b.service".to_string()],
+        stop: vec!["b.service".to_string()],
+        unmask: vec!["a.service".to_string()],
+        mask: vec!["b.service".to_string()],
+    };
+    let mut verbs = Vec::new();
+
+    run_plan_with(&plan, "", |verb, _, _| {
+        verbs.push(verb.to_string());
+        Ok(String::new())
+    })
+    .expect("plan should run");
+
+    assert_eq!(
+        verbs,
+        ["unmask", "enable", "start", "disable", "mask", "stop"]
+    );
+}
+
+#[test]
+fn cached_sudo_credentials_result_is_reused_until_it_expires() {
+    use std::sync::atomic::Ordering;
+    let mut app = app_with_services();
+    app.cached_credentials = counting_cached_credentials;
+    CACHED_CREDENTIAL_CHECKS.store(0, Ordering::SeqCst);
+    app.pending = Some(Pending::Action(Action::Disable, "b.service".to_string()));
+
+    app.run_pending();
+    assert_eq!(CACHED_CREDENTIAL_CHECKS.load(Ordering::SeqCst), 1);
+    assert_eq!(app.overlay, Overlay::Password);
+
+    app.run_pending();
+    assert_eq!(CACHED_CREDENTIAL_CHECKS.load(Ordering::SeqCst), 1);
+
+    app.cached_credentials_at = None;
+    app.cached_credentials_ok = false;
+    app.running = true;
+    app.run_pending();
+    assert_eq!(CACHED_CREDENTIAL_CHECKS.load(Ordering::SeqCst), 1);
+    assert!(app.pending.is_some());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("A command is already running.")
+    );
+
+    app.running = false;
+    app.cached_credentials_at =
+        Some(Instant::now() - CACHED_CREDENTIALS_TTL - Duration::from_secs(1));
+    app.run_pending();
+    assert_eq!(CACHED_CREDENTIAL_CHECKS.load(Ordering::SeqCst), 2);
+}
+
+fn counting_cached_credentials_true() -> bool {
+    CACHED_CREDENTIAL_CHECKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    true
+}
+
+#[test]
+fn cached_sudo_credentials_can_skip_the_prompt() {
+    let mut app = app_with_services();
+    app.cached_credentials = counting_cached_credentials_true;
+    CACHED_CREDENTIAL_CHECKS.store(0, std::sync::atomic::Ordering::SeqCst);
+
+    assert!(!app.should_ask_for_password(true));
+    assert_eq!(
+        CACHED_CREDENTIAL_CHECKS.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert!(!app.should_ask_for_password(true));
+    assert_eq!(
+        CACHED_CREDENTIAL_CHECKS.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+}
+
+#[test]
+fn an_auth_failure_forgets_cached_sudo_credentials() {
+    let mut app = app_with_services();
+    app.password = Some("secret".to_string());
+    app.password_at = Some(Instant::now());
+    app.cached_credentials_at = Some(Instant::now());
+    app.cached_credentials_ok = true;
+    app.running = true;
+    app.command_tx
+        .send(CommandOutcome::Message(
+            Err("Sorry, try again.".to_string()),
+        ))
+        .expect("send outcome");
+
+    app.poll_command();
+
+    assert!(app.password.is_none());
+    assert!(app.password_at.is_none());
+    assert!(app.cached_credentials_at.is_none());
+    assert!(!app.cached_credentials_ok);
+}
+
+#[test]
+fn restoring_a_backup_keeps_an_already_masked_unit_masked() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        if let Ok(services) = &mut data.services {
+            let service = services
+                .iter_mut()
+                .find(|service| service.name == "b.service")
+                .expect("b.service");
+            service.active = "inactive".to_string();
+            service.sub = "dead".to_string();
+            service.enabled = "masked".to_string();
+        }
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([("b.service".to_string(), "masked".to_string())]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    assert!(app.pending.is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("The system already matches this backup.")
+    );
+}
+
+#[test]
+fn restoring_a_backup_masks_a_disabled_unit_without_disabling_it_again() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([("a.service".to_string(), "masked".to_string())]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    match app.pending.as_ref() {
+        Some(Pending::RestoreBackup(plan)) => {
+            assert_eq!(plan.mask, ["a.service"]);
+            assert!(plan.disable.is_empty(), "{plan:?}");
+            assert!(plan.stop.is_empty(), "{plan:?}");
+        }
+        _ => panic!("expected a restore plan"),
+    }
+}
+
+#[test]
+fn restoring_a_backup_unmasks_and_disables_a_masked_active_unit() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        if let Ok(services) = &mut data.services {
+            let service = services
+                .iter_mut()
+                .find(|service| service.name == "b.service")
+                .expect("b.service");
+            service.enabled = "masked".to_string();
+        }
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([("b.service".to_string(), "disabled".to_string())]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    match app.pending.as_ref() {
+        Some(Pending::RestoreBackup(plan)) => {
+            assert_eq!(plan.unmask, ["b.service"]);
+            assert_eq!(plan.disable, ["b.service"]);
+            assert_eq!(plan.stop, ["b.service"]);
+            assert!(plan.enable.is_empty(), "{plan:?}");
+        }
+        _ => panic!("expected a restore plan"),
+    }
+}
+
+#[test]
+fn restoring_a_backup_does_not_start_an_active_unmasked_unit() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        if let Ok(services) = &mut data.services {
+            let service = services
+                .iter_mut()
+                .find(|service| service.name == "b.service")
+                .expect("b.service");
+            service.enabled = "masked".to_string();
+        }
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([("b.service".to_string(), "enabled".to_string())]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    match app.pending.as_ref() {
+        Some(Pending::RestoreBackup(plan)) => {
+            assert_eq!(plan.unmask, ["b.service"]);
+            assert_eq!(plan.enable, ["b.service"]);
+            assert!(plan.start.is_empty(), "{plan:?}");
+        }
+        _ => panic!("expected a restore plan"),
+    }
+}
+
+#[test]
+fn restoring_a_backup_ignores_generated_alias_transient_and_bad_targets() {
+    let mut app = app_with_services();
+    if let Some(data) = app.data.as_mut() {
+        data.backups = Ok(vec![Backup {
+            name: "backup".to_string(),
+            timestamp: "2026-01-01_00-00-00".to_string(),
+            path: PathBuf::from("/tmp/backup.json"),
+            services: BTreeMap::from([
+                ("a.service".to_string(), "generated".to_string()),
+                ("b.service".to_string(), "alias".to_string()),
+            ]),
+        }]);
+    }
+    app.tab = Tab::Backups;
+
+    app.begin_restore_backup();
+
+    assert!(app.pending.is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("The system already matches this backup.")
+    );
 }

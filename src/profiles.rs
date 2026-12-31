@@ -96,7 +96,10 @@ pub fn selections(profile_id: &str) -> (Vec<String>, Vec<String>) {
 }
 
 pub fn is_enabled(state: &str) -> bool {
-    state == "enabled" || state == "enabled-runtime"
+    matches!(
+        state,
+        "enabled" | "enabled-runtime" | "linked" | "linked-runtime" | "alias"
+    )
 }
 
 pub fn is_disabled(state: &str) -> bool {
@@ -157,6 +160,8 @@ pub struct Plan {
     pub start: Vec<String>,
     pub disable: Vec<String>,
     pub stop: Vec<String>,
+    pub unmask: Vec<String>,
+    pub mask: Vec<String>,
 }
 
 impl Plan {
@@ -165,20 +170,28 @@ impl Plan {
             && self.start.is_empty()
             && self.disable.is_empty()
             && self.stop.is_empty()
+            && self.unmask.is_empty()
+            && self.mask.is_empty()
     }
 
     pub fn summary(&self) -> String {
-        format!(
-            "{} {} · {} {} · {} {} · {} {}",
-            i18n::t("tui_plan_enable"),
-            self.enable.len(),
-            i18n::t("tui_plan_start"),
-            self.start.len(),
-            i18n::t("tui_plan_disable"),
-            self.disable.len(),
-            i18n::t("tui_plan_stop"),
-            self.stop.len(),
-        )
+        let mut parts = vec![
+            format!("{} {}", i18n::t("tui_plan_enable"), self.enable.len()),
+            format!("{} {}", i18n::t("tui_plan_start"), self.start.len()),
+            format!("{} {}", i18n::t("tui_plan_disable"), self.disable.len()),
+            format!("{} {}", i18n::t("tui_plan_stop"), self.stop.len()),
+        ];
+        if !self.unmask.is_empty() {
+            parts.push(format!(
+                "{} {}",
+                i18n::t("tui_plan_unmask"),
+                self.unmask.len()
+            ));
+        }
+        if !self.mask.is_empty() {
+            parts.push(format!("{} {}", i18n::t("tui_plan_mask"), self.mask.len()));
+        }
+        parts.join(" · ")
     }
 }
 
@@ -236,6 +249,44 @@ mod tests {
         let plan = Plan::default();
         assert!(plan.is_empty());
         assert!(plan.summary().contains("enable 0"));
+        assert!(!plan.summary().contains("unmask"));
+        assert!(!plan.summary().contains("mask"));
+    }
+
+    #[test]
+    fn linked_and_alias_units_count_as_enabled() {
+        for state in [
+            "enabled",
+            "enabled-runtime",
+            "linked",
+            "linked-runtime",
+            "alias",
+        ] {
+            assert!(is_enabled(state), "{state}");
+        }
+        for state in [
+            "disabled",
+            "static",
+            "indirect",
+            "masked",
+            "masked-runtime",
+            "unknown",
+        ] {
+            assert!(!is_enabled(state), "{state}");
+        }
+    }
+
+    #[test]
+    fn plan_summary_includes_mask_steps_when_present() {
+        let plan = Plan {
+            unmask: vec!["a.service".to_string()],
+            mask: vec!["b.service".to_string()],
+            ..Plan::default()
+        };
+        assert!(!plan.is_empty());
+        let summary = plan.summary();
+        assert!(summary.contains("unmask 1"), "{summary}");
+        assert!(summary.contains("mask 1"), "{summary}");
     }
 
     #[test]

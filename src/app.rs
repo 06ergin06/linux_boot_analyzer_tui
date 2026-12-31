@@ -23,6 +23,7 @@ use crate::{profiles, service_db};
 const MAX_DELAY: u32 = 600;
 const DETAIL_SCROLL_PAGE: i32 = 5;
 const PASSWORD_TTL: Duration = Duration::from_secs(300);
+const CACHED_CREDENTIALS_TTL: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -204,6 +205,8 @@ pub struct App {
     password: Option<String>,
     password_at: Option<Instant>,
     cached_credentials: fn() -> bool,
+    cached_credentials_at: Option<Instant>,
+    cached_credentials_ok: bool,
     pending: Option<Pending>,
     command_tx: Sender<CommandOutcome>,
     command_rx: Receiver<CommandOutcome>,
@@ -265,6 +268,8 @@ impl App {
             password: None,
             password_at: None,
             cached_credentials: privilege::has_cached_credentials,
+            cached_credentials_at: None,
+            cached_credentials_ok: false,
             pending: None,
             command_tx,
             command_rx,
@@ -364,6 +369,8 @@ impl App {
                 if privilege::is_auth_failure(&error) {
                     self.password = None;
                     self.password_at = None;
+                    self.cached_credentials_at = None;
+                    self.cached_credentials_ok = false;
                 }
                 self.notify(error, Level::Error);
                 self.reload_requested = true;
@@ -1307,8 +1314,20 @@ impl App {
         }
     }
 
-    fn has_cached_credentials(&self) -> bool {
-        (self.cached_credentials)()
+    fn has_cached_credentials(&mut self) -> bool {
+        if let Some(at) = self.cached_credentials_at
+            && at.elapsed() < CACHED_CREDENTIALS_TTL
+        {
+            return self.cached_credentials_ok;
+        }
+        let available = (self.cached_credentials)();
+        self.cached_credentials_at = Some(Instant::now());
+        self.cached_credentials_ok = available;
+        available
+    }
+
+    fn should_ask_for_password(&mut self, needs_password: bool) -> bool {
+        needs_password && self.password.is_none() && !self.has_cached_credentials()
     }
 
     fn run_pending(&mut self) {
@@ -1316,15 +1335,16 @@ impl App {
         let Some(pending) = self.pending.as_ref() else {
             return;
         };
+        let needs_password = pending.needs_password();
 
-        if pending.needs_password() && self.password.is_none() && !self.has_cached_credentials() {
-            self.info = None;
-            self.password_input.clear();
-            self.overlay = Overlay::Password;
+        if self.refuse_while_running() {
             return;
         }
 
-        if self.refuse_while_running() {
+        if self.should_ask_for_password(needs_password) {
+            self.info = None;
+            self.password_input.clear();
+            self.overlay = Overlay::Password;
             return;
         }
 
@@ -1676,23 +1696,59 @@ impl App {
         };
 
         let current = self.current_states();
-        let mut enable = Vec::new();
-        let mut disable = Vec::new();
+        let mut plan = profiles::Plan::default();
         for (name, state) in &backup.services {
-            let Some((enabled, _, _)) = current.get(name.as_str()).copied() else {
+            let Some((enabled, active, sub)) = current.get(name.as_str()).copied() else {
                 continue;
             };
-            // Only known states take part: a backup written while the
-            // enabled states were unreadable ("unknown") must not disable
-            // currently enabled units.
-            if profiles::is_enabled(state) && enabled == "disabled" {
-                enable.push(name.clone());
-            } else if profiles::is_disabled(state) && profiles::is_enabled(enabled) {
-                disable.push(name.clone());
+            let current_masked = is_masked_state(enabled, sub);
+            let target_masked = matches!(state.as_str(), "masked" | "masked-runtime");
+            let target_enabled = profiles::is_enabled(state);
+            let target_disabled = profiles::is_disabled(state);
+
+            if target_masked {
+                if !current_masked {
+                    if profiles::is_enabled(enabled) {
+                        plan.disable.push(name.clone());
+                    }
+                    plan.mask.push(name.clone());
+                }
+                if active == "active" {
+                    plan.stop.push(name.clone());
+                }
+                continue;
+            }
+
+            // Unknown target states (for example a backup taken while the
+            // enabled states were unreadable) must not change the system.
+            if !target_enabled && !target_disabled {
+                continue;
+            }
+
+            if current_masked {
+                plan.unmask.push(name.clone());
+            }
+
+            if target_enabled {
+                let needs_enable = current_masked
+                    || enabled == "disabled"
+                    || (enabled == "enabled-runtime" && state == "enabled");
+                if needs_enable {
+                    plan.enable.push(name.clone());
+                    if active != "active" {
+                        plan.start.push(name.clone());
+                    }
+                }
+            } else {
+                if current_masked || profiles::is_enabled(enabled) {
+                    plan.disable.push(name.clone());
+                }
+                if active == "active" {
+                    plan.stop.push(name.clone());
+                }
             }
         }
 
-        let plan = self.build_plan(&enable, &disable);
         if plan.is_empty() {
             self.notify(i18n::t("tui_backup_matches").to_string(), Level::Info);
             return;
@@ -2152,10 +2208,12 @@ fn run_plan_with(
     password: &str,
     mut run: impl FnMut(&str, &[&str], &str) -> Result<String, String>,
 ) -> Result<String, String> {
-    let steps: [(&str, &str, &[String]); 4] = [
+    let steps: [(&str, &str, &[String]); 6] = [
+        ("unmask", "tui_plan_unmask", &plan.unmask),
         ("enable", "tui_plan_enable", &plan.enable),
         ("start", "tui_plan_start", &plan.start),
         ("disable", "tui_plan_disable", &plan.disable),
+        ("mask", "tui_plan_mask", &plan.mask),
         ("stop", "tui_plan_stop", &plan.stop),
     ];
     let mut completed: Vec<&str> = Vec::new();

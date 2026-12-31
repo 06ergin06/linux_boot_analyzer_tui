@@ -392,6 +392,8 @@ const TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("tui_plan_start", "start", "başlat"),
     ("tui_plan_disable", "disable", "kapat"),
     ("tui_plan_stop", "stop", "durdur"),
+    ("tui_plan_unmask", "unmask", "maskeyi kaldır"),
+    ("tui_plan_mask", "mask", "maskele"),
     (
         "tui_plan_failed",
         "{} failed: {} (completed: {})",
